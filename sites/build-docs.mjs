@@ -35,13 +35,13 @@ Use proof to turn my work in this repository into evidence.</code></pre>
 <footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
 `), 'home');
 
-const proof = sitePage(document('Proof · Claims a reader can check', 'Turn git history into evidence and independently verify a received proof.', `
+const proof = sitePage(document('Proof · Claims a reader can check', 'Turn git history into a report whose claims cite commits and files.', `
 <h1>Proof <span class="subtitle">· an agent skill</span></h1>
 <p>Turn your work in a repository into <em>claims a reader can check</em>.</p>
-<p class="meta"><span>Generate · Verify</span><a href="#install">Install ↓</a><a href="https://github.com/kairevicius/skills/tree/main/skills/proof">Skill source ↗</a></p>
+<p class="meta"><span>Generate · Check</span><a href="#install">Install ↓</a><a href="https://github.com/kairevicius/skills/tree/main/skills/proof">Skill source ↗</a></p>
 <h2>What it does</h2>
 <p>A CV names a skill. A proof points to the commits and files that show it. The agent extracts one person's work, writes evidence-backed claims, and renders Markdown and HTML reports.</p>
-<p>A recipient runs Verify in their own copy of the public repository. The scripts re-derive the evidence; they do not trust a candidate's report.</p>
+<p>Every number in the report comes from a script, and the validator re-derives each one from git. Anyone with the repository can run the same check.</p>
 <p class="editorial">Every claim has a reference. Every gap stays visible.</p>
 <h2>Generate a proof</h2>
 <p>Ask your agent:</p>
@@ -49,17 +49,16 @@ const proof = sitePage(document('Proof · Claims a reader can check', 'Turn git 
 My author email is me@example.com.
 Write the gaps as well as the claims.</code></pre>
 <p>The skill extracts git evidence, guides the agent's judgment, validates the claims, and renders <code>proof.md</code> and <code>proof.html</code>. Reports contain no source code.</p>
-<h2>Verify a received proof</h2>
-<pre class="prompt"><code>Use proof to verify this candidate's proof.json.
-Re-derive the evidence from the public repository.</code></pre>
-<p>The audit reports Reproduced, Contradicted, Inconclusive, or Not reproducible. Identity is checked separately from the claims.</p>
+<h2>Check a received proof</h2>
+<pre class="prompt"><code>Use proof to check this proof.json against my clone of the repository.</code></pre>
+<p>The validator prints PASS when every reference resolves and every number re-derives, or lists each one that does not. It cannot tell whether a history was staged.</p>
 <h2 id="install">Install</h2>
 <pre><code>${installCommand('one-skill', 'proof')}</code></pre>
-<p>The skill needs git, Node, and OpenSSH for signing and verification. Its scripts have no dependencies.</p>
+<p>The skill needs git and Node. Its scripts have no dependencies.</p>
 <p>Set <code>SKILL_ROOT</code> to the installed proof folder. Run the commands from the target repository.</p>
 <pre><code>node "$SKILL_ROOT/scripts/git-evidence.mjs" --print --author me@example.com
-node "$SKILL_ROOT/scripts/verify-proof.mjs" --help</code></pre>
-<p>Extraction is the first step. Follow <a href="https://github.com/kairevicius/skills/blob/main/skills/proof/SKILL.md">SKILL.md</a> to write, validate, render, and optionally sign the proof.</p>
+node "$SKILL_ROOT/scripts/validate-proof.mjs" proof/proof.json --git</code></pre>
+<p>Extraction is the first step. Follow <a href="https://github.com/kairevicius/skills/blob/main/skills/proof/SKILL.md">SKILL.md</a> to write, validate, and render the proof.</p>
 <h2>Limits</h2>
 <p>Git cannot show design files, planning, work outside the repository, or inaccessible history. Proof does not rank people or decide a hire.</p>
 <p>A report names paths and commit subjects. You decide whether to share it.</p>

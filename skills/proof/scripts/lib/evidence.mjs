@@ -128,7 +128,7 @@ export function logFraming() {
 // No regex is used anywhere in this engine, on purpose. A single regex compiled
 // across an entire multi-segment glob (the previous approach) can backtrack
 // exponentially on an adversarial pattern — and a glob here is untrusted input
-// (a proof.json scope or measure key an unknown candidate wrote), not a literal
+// (a proof.json scope or measure key a stranger may have written), not a literal
 // the skill's own author typed. Matching is instead segment-by-segment dynamic
 // programming (each `**` explored as "consume zero" or "consume one more
 // segment, stay put", memoized in a table indexed by glob-segment x path-segment
@@ -1130,8 +1130,7 @@ export function collect(opts = {}) {
 
   // Bare-clone safe: --show-toplevel fails outright with no working tree (exit 128,
   // "fatal: this operation must be run in a work tree"), which is exactly the shape of
-  // repository a recipient verifies against (git fetches into a bare clone — nobody
-  // checks out a candidate's history to re-derive a proof). opts.repoName is the CLI's
+  // repository a reader may check a received proof against. opts.repoName is the CLI's
   // escape hatch for that case; redacted still nulls whichever value is picked.
   const toplevel = tryGit(repo, ["rev-parse", "--show-toplevel"]);
   const repoName = toplevel ? path.basename(toplevel.trim()) : (opts.repoName ?? null);
@@ -1195,7 +1194,7 @@ export function collect(opts = {}) {
 // commitFacts() / pathFacts() — batched, on-demand facts for a specific set of
 // commits or paths, used to check a claim's citations rather than to build the
 // whole report. Both take identities/shas as explicit input; neither re-derives
-// them, so a caller (checks.mjs, verify-proof.mjs) controls exactly what is
+// them, so the caller (checks.mjs) controls exactly what is
 // looked up.
 // ---------------------------------------------------------------------------
 

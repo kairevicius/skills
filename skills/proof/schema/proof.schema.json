@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "proof.json",
-  "description": "Machine-readable developer evidence extracted from one repository: claims about demonstrated skills, each backed by references (commits, files, pull requests) that a reader can open and check. Generated locally by the subject; contains paths, hashes, and metrics, never source code. Nothing in this document is trusted by a recipient until the recipient re-derives it with verify mode.",
+  "description": "Machine-readable developer evidence extracted from one repository: claims about demonstrated skills, each backed by references (commits, files, pull requests) that a reader can open and check. Generated locally by the subject; contains paths, hashes, and metrics, never source code. A reader re-derives it by running validate-proof.mjs --git against their own clone.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -47,7 +47,7 @@
             "host": { "enum": ["github.com", "gitlab.com", "codeberg.org"] },
             "login": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38})$" }
           },
-          "description": "The forge account the subject signs the proof with. Verify checks the signature against the account's public SSH keys and that each identity email belongs to the account. The report links to the profile unless the document is redacted."
+          "description": "The subject's forge account. The report links to the profile unless the document is redacted. A forge noreply identity email that names a different account fails validation."
         },
         "headline": {
           "type": "string",
@@ -87,7 +87,7 @@
           "type": ["string", "null"],
           "pattern": "^(?!.*://[^/]*@)",
           "maxLength": 500,
-          "description": "The public clone URL verify fetches. Never carries credentials: an https URL with a user or token in it is rejected."
+          "description": "The repository's clone URL. The report builds its commit and file links from it. Never carries credentials: an https URL with a user or token in it is rejected."
         },
         "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "analyzed_at": { "type": "string", "format": "date-time" },
@@ -95,7 +95,7 @@
         "last_authored_commit": { "type": "string", "format": "date" },
         "redacted": {
           "type": "boolean",
-          "description": "True when the repository name and remote were withheld on purpose. A redacted proof cannot be reproduced by a recipient."
+          "description": "True when the repository name and remote were withheld on purpose. A reader cannot re-derive a redacted proof."
         },
         "context": {
           "type": "object",
@@ -370,7 +370,7 @@
             "type": "array",
             "minItems": 1,
             "maxItems": 5,
-            "description": "Binds each number in the description to the value verify re-derives. `token` is the number exactly as written in the description (e.g. \"1,861\" or \"14%\").",
+            "description": "Binds each number in the description to the value the validator re-derives. `token` is the number exactly as written in the description (e.g. \"1,861\" or \"14%\").",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -468,7 +468,7 @@
             "git": { "type": "string", "maxLength": 120 },
             "node": { "type": "string", "maxLength": 40 }
           },
-          "description": "The git and Node versions that produced the numbers. Verify reports them when a recount differs, to tell a tool difference from a false number."
+          "description": "The git and Node versions that produced the numbers. A line count can differ under another git version, so a reader compares these first when a recount differs."
         },
         "notes": { "type": "string", "maxLength": 1200 }
       }

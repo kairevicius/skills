@@ -1,6 +1,6 @@
 # Proof site
 
-An introduction to generating and independently verifying evidence from git history.
+An introduction to generating evidence from git history and checking it against a repository.
 
 [Site](https://kairevicius.github.io/skills/proof/) · [Skill](../../skills/proof/SKILL.md)
 
@@ -28,7 +28,7 @@ node "$SKILL_ROOT/scripts/make-fixture-repo.mjs" \
   --out /tmp/proof-fixture --design-out /tmp/proof-design-fixture
 ```
 
-Add `--bare-out /tmp/proof-bare` for evaluations that fetch a remote over `file://`.
+Add `--bare-out /tmp/proof-bare` for evaluations that check a proof against a second clone.
 
 ## License
 

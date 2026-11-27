@@ -11,14 +11,9 @@ The first screenful is written for a recruiter, not an engineer: it must answer
 who this is, what role the evidence supports, whether the document can be
 trusted, and whether the work is current — before any register appears.
 
-This template describes the **candidate view**: what `renderMarkdown(doc)`
-produces with no `verification` argument. Nothing here is a self-attestation —
-the document carries no seal and no "this was verified" line of its own. The
-"How to read this" note says exactly that: a recipient re-derives the numbers
-themselves. The **recipient view** — `renderMarkdown(doc, { verification })`,
-built from a recipient's own `verify-proof.mjs` output — is the same document
-with a verification layer added on top; see "Recipient view (verify mode)"
-below. With `verification` omitted or null, the two renders are byte-identical.
+The report never attests to itself. It carries no seal and no "this was
+verified" line. The "How to read this" note tells the reader how to re-derive
+the numbers.
 
 Bar rendering: `floor(score * 10)` filled blocks (`█`), the rest empty (`░`) —
 floor, so two scores in different bands never draw the same bar (0.74 → 7,
@@ -53,9 +48,9 @@ generated {analyzed_at, date only} · proof v{proof_version}
 
 > **How to read this.** The subject generated this report from the
 > repository's git history. Every number and claim cites evidence in the
-> registers below; a recipient with access to the repository can re-derive
-> them with `/proof verify`. The gaps section lists what the repository does
-> NOT show, on purpose. The report is also bounded to this repository's git
+> registers below. Anyone with the repository can re-derive them by running
+> `validate-proof.mjs --git` on proof.json. The gaps section lists what the
+> repository does NOT show, on purpose. The report is also bounded to this repository's git
 > history: work that happens outside code — design, product direction,
 > planning, review — does not appear here. Read it as a floor, not a ceiling.
 
@@ -86,10 +81,6 @@ self-assessed. (One line, rendered under this heading.)
 ### TypeScript  █████████░  Strong evidence
 - Designed the shared type system consumed by both apps (e4, e5)
 - Migrated the ingestion layer from JavaScript to strict TypeScript (e2, e9)
-
-In a recipient view, each bullet is prefixed by its verdict glyph and word
-(see "Recipient view (verify mode)" below): `- ✓ supported — Designed the
-shared type system... (e4, e5)`.
 
 ## Stack
 
@@ -124,10 +115,6 @@ At least one entry; the validator rejects an empty list.
 – {gap}
 – {gap}
 
-## Verification
-
-Recipient view only (omitted entirely from the candidate view — see below).
-
 ## Claims register
 
 | id | claim | category | self-assessed confidence | authorship | evidence |
@@ -139,10 +126,6 @@ Recipient view only (omitted entirely from the candidate view — see below).
 | id | type | ref | description |
 |----|------|-----|-------------|
 | e1 | commit | 8123abc... | ... |
-
-## Interview questions
-
-Recipient view only (omitted entirely from the candidate view — see below).
 
 ## Provenance
 
@@ -172,47 +155,5 @@ Rules that keep the report honest:
   says "a private repository" instead, and the profile line is omitted (an
   account link would identify the repository host account). The project
   section keeps only its domain-generic description.
-- The candidate view carries no seal and no self-attestation: the colophon
-  states the generator, the head commit, and "no source code" — never a
-  verification level, since nothing the candidate's own file asserts is
-  trusted. A recipient decides trust by running `/proof verify` themselves.
-
-## Recipient view (verify mode)
-
-`renderMarkdown(doc, { verification })`, where `verification` is a finalized
-`verification.json` a recipient produced with their own `verify-proof.mjs`
-against the same bytes. This is the same document above, with a verification
-layer added; nothing candidate-authored changes meaning. Three additions:
-
-1. **Masthead word**, rendered as the very first line of the document, before
-   the title: the outcome in plain words — `**Reproduced**`,
-   `**Contradicted**`, `**Inconclusive**`, or `**Not reproducible**`. Only
-   when the outcome is `reproduced` **and** `identity.status` is `bound` does
-   it also carry `— Verified by {verified_by} · {verified_at, date only}`.
-   Every other combination — including `reproduced` with an unbound identity
-   — renders the bare word and nothing else. This is the only place
-   "verified" can be claimed, and it is never in the candidate's own file.
-2. **A "Verification" section**, right after "Weak or no evidence" and before
-   the claims register: the reason; identity (status, account, signature,
-   each email's status, and a standing note that an unbound identity means
-   the applicant's ownership of these addresses was not proven); evidence
-   counts (`k of n evidence items failed`, numbers re-derived / self-reported
-   / unbacked); signals, when present, labelled "unauthenticated — whoever
-   controls the repository controls these"; problems; notes; the tool/git/
-   node environment; and, always, the closing line "A person makes the
-   hiring decision; this report is evidence for it."
-3. **Per-claim verdicts.** Each skill bullet and each claims-register row is
-   prefixed with a verdict word and glyph: `✓ supported`, `◐ partial`,
-   `✗ unsupported`, or `? not assessable`. A claim carrying any mechanical
-   `problems` always reads `✗ unsupported (mechanical)`, regardless of what
-   the audit verdict says — a mechanical failure overrides judgment. The
-   claims-register row additionally carries a second line (after `<br>`)
-   with the audit's reason, its interview question, ownership facts per
-   cited evidence item ("e1: 82% blame, 118 of 140 commits"), and any
-   advisory flags. The evidence-register row gets its own second line:
-   status, then each number's class and source ("205 = subject commits
-   touching apps/website/**", or "17: unbacked"). An **Interview questions**
-   section, after the evidence register, lists each claim's audit question.
-
-With `verification` null or omitted, none of the above renders, and the
-output is byte-identical to the candidate view described above.
+- The colophon states the generator, the head commit, and "no source code".
+  It never states a verification level.

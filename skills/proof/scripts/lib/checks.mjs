@@ -1,10 +1,8 @@
-// The semantic checks behind both validate-proof.mjs (the candidate's self-check) and
-// verify-proof.mjs (the recipient's re-derivation). Every check produces one finding:
-// {class: "trust"|"claim"|"hygiene"|"info", scope: "document"|"evidence"|"claim", id?,
-// code, message}. "trust" and "claim" findings are what verify-proof.mjs turns into a
-// Contradicted outcome; "hygiene" findings are advisory; "info" findings are notes and
-// never fail anything. Message text for every check ported from proof 0.2.0 is preserved
-// byte-for-byte, because scripts/test/validator.test.mjs asserts against it.
+// The semantic checks behind validate-proof.mjs. Every check produces one finding:
+// {class: "trust"|"claim"|"hygiene"|"warn"|"info", scope: "document"|"evidence"|"claim",
+// id?, code, message}. "trust", "claim" and "hygiene" findings fail the proof. A "warn"
+// finding is a wording flag the author should read, and an "info" finding is a note.
+// Neither fails anything.
 //
 // All git access goes through evidence.mjs's sanitized runGit/tryGit: no raw
 // execFileSync("git", ...) anywhere in this file. Every "is this the subject's commit"
@@ -103,25 +101,17 @@ const CODE_MARKERS = [
 /**
  * Run every semantic check against `doc`. With `repo` and `gitMode: true`, also resolves
  * every commit/path/pull-request reference against the repository at
- * `doc.repository.head_sha` and re-derives the summary. `signals` is accepted now and
- * reserved for the unauthenticated-signals pass (solo repository, default branch, …); it
- * always returns null until that lands.
+ * `doc.repository.head_sha` and re-derives the summary.
  *
- * Returns `{findings, evidence, claims, signals, stats}`: `evidence`/`claims` are
- * per-id result skeletons (status, problems, and the numbers/ownership/flags/audit slots
- * later stages fill in) that a caller folds into verification.json.
+ * Returns `{findings, stats}`.
  */
-export async function runChecks(doc, { repo = null, gitMode = false, signals = false, defaultBranch = null } = {}) {
+export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
   const findings = [];
   const push = (klass, scope, code, message, id) => findings.push(id ? { class: klass, scope, id, code, message } : { class: klass, scope, code, message });
   const note = (code, message) => push("info", "document", code, message);
-  const evidenceResults = new Map(doc.evidence.map((e) => [e.id, { id: e.id, status: "unchecked", problems: [], numbers: [], ownership: null }]));
-  const claimResults = new Map(doc.claims.map((c) => [c.id, { id: c.id, problems: [], flags: [], audit: null }]));
-  const fail = (scope, id, klass, code, message) => {
-    push(klass, scope, code, message, id);
-    const bucket = scope === "evidence" ? evidenceResults.get(id) : scope === "claim" ? claimResults.get(id) : null;
-    if (bucket) bucket.problems.push({ code, message });
-  };
+  const fail = (scope, id, klass, code, message) => push(klass, scope, code, message, id);
+  // The subject's share of each cited path, range, or pull request, by evidence id.
+  const ownership = new Map();
 
   const expectedGenerator = currentVersion(loadSchema());
   if (doc.provenance.generator !== `proof-skill/${doc.proof_version}`)
@@ -284,11 +274,6 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
   let numbersRederived = 0;
   let numbersSelfReported = 0;
   let numbersUnbacked = 0;
-  let signalsResult = null;
-  let citedShas = [];
-  let citedPaths = [];
-  const citedShasByEvidence = {};
-  let repoChecked = false;
   if (gitMode && repo) {
     const git = (...a) => tryGit(repo, a);
     const head = r.head_sha;
@@ -297,7 +282,6 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
     if (git("cat-file", "-e", `${head}^{commit}`) === null) {
       fail("document", null, "trust", "head_sha_missing", `repository.head_sha ${head} does not exist in this repository`);
     } else {
-      repoChecked = true;
       const current = git("rev-parse", "HEAD")?.trim();
       if (current && current !== head) note("head_mismatch", `HEAD is ${current.slice(0, 10)}; the proof describes ${head.slice(0, 10)} — checks are pinned to the proof`);
 
@@ -316,8 +300,8 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
       // Per-evidence context Link 2 needs once the whole evidence list has been walked:
       // which commits it cites (for subject-line self-reporting), a range's commit count,
       // a PR's number. Filled in below, alongside the existing per-type checks. Only refs
-      // that passed checkCommit enter it: everything downstream (commitFacts, ownership,
-      // signals, the audit pack) passes these to git as revisions, and an unvalidated ref
+      // that passed checkCommit enter it: everything downstream (commitFacts, ownership)
+      // passes these to git as revisions, and an unvalidated ref
       // such as "--output=<path>" would be parsed as an option that writes files.
       const link2Context = new Map();
       for (const e of doc.evidence) {
@@ -431,8 +415,8 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
         // Two codes, because the fields fail for different reasons: diff-derived counts
         // depend on rename detection, which a different git version can shift, while
         // history-derived counts (commits, days, trailers) come from the commit graph and
-        // agree across versions. verify-proof.mjs reads a diff_stat_drift between two git
-        // versions as Inconclusive; a summary_drift is always a contradiction.
+        // agree across versions. A diff_stat_drift under a different git version than the
+        // proof records is expected; a summary_drift never is.
         const historyDrift = [];
         const diffDrift = [];
         for (const key of Object.keys(s)) {
@@ -468,9 +452,6 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
       const allShas = new Set();
       for (const ctx of link2Context.values()) for (const sha of ctx.shas) allShas.add(sha);
       const pathRefs = [...new Set(doc.evidence.filter((e) => PATH_REF_TYPES.has(e.type) && isValidPathRef(e.ref)).map((e) => e.ref))];
-      citedShas = [...allShas];
-      citedPaths = pathRefs;
-      for (const [id, ctx] of link2Context) citedShasByEvidence[id] = ctx.shas;
 
       let facts = new Map();
       let ownershipByPath = new Map();
@@ -484,7 +465,7 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
       for (const e of doc.evidence) {
         if (PATH_REF_TYPES.has(e.type) && isValidPathRef(e.ref)) {
           const o = ownershipByPath.get(e.ref);
-          if (o) evidenceResults.get(e.id).ownership = o;
+          if (o) ownership.set(e.id, o);
         }
       }
       // A range's or PR's ownership walks every commit in it, not just the endpoints/hit
@@ -498,7 +479,7 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
           const emails = (git("log", "--format=%ae", ctx.rangeRef) ?? "").split("\n").filter(Boolean);
           const mine = emails.filter((em) => isSubject(em, identities)).length;
           const others = new Set(emails.filter((em) => !isSubject(em, identities)).map(asciiLower));
-          evidenceResults.get(e.id).ownership = { blame_share: null, subject_commits: mine, total_commits: emails.length, other_identities: others.size };
+          ownership.set(e.id, { blame_share: null, subject_commits: mine, total_commits: emails.length, other_identities: others.size });
         } else if (e.type === "pull_request" && ctx.prHits) {
           const seen = new Set();
           let mine = 0;
@@ -514,7 +495,7 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
               else if (em) others.add(asciiLower(em));
             }
           }
-          evidenceResults.get(e.id).ownership = { blame_share: null, subject_commits: mine, total_commits: seen.size, other_identities: others.size };
+          ownership.set(e.id, { blame_share: null, subject_commits: mine, total_commits: seen.size, other_identities: others.size });
         }
       }
 
@@ -540,7 +521,6 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
         }
 
         const { numbers, unusedMeasures } = classifyNumbers(e.description, { measures, subjects, stats, rangeCount: ctx.rangeCount, prNumber: ctx.prNumber });
-        evidenceResults.get(e.id).numbers = numbers.map((n) => ({ raw: n.raw, class: n.class, source: n.source }));
         for (const n of numbers) {
           if (n.class === "rederived") numbersRederived++;
           else if (n.class === "self_reported") numbersSelfReported++;
@@ -555,71 +535,28 @@ export async function runChecks(doc, { repo = null, gitMode = false, signals = f
 
       // Ownership facts, read on claims: exclusivity words ("architected", "solely", …)
       // must be backed by at least half the cited evidence's ownership share; words git
-      // has no way to check at all (leadership, mentoring) get a flag of their own.
+      // has no way to check at all (leadership, mentoring) get a warning of their own.
       for (const c of doc.claims) {
         const text = lower(c.claim ?? "");
-        const claimResult = claimResults.get(c.id);
         const exclusivityHit = findWordHit(text, EXCLUSIVITY_WORDS);
         if (exclusivityHit) {
-          const ownerships = c.evidence_refs.map((ref) => evidenceResults.get(ref)?.ownership).filter(Boolean);
+          const ownerships = c.evidence_refs.map((ref) => ownership.get(ref)).filter(Boolean);
           if (ownerships.length > 0) {
             const shares = ownerships.map((o) => o.blame_share ?? (o.total_commits > 0 ? o.subject_commits / o.total_commits : null)).filter((x) => x !== null);
             const avg = shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : null;
             if (avg !== null && avg < 0.5)
-              claimResult.flags.push({ code: "ownership_unbacked", message: `claim ${c.id}: "${exclusivityHit}" claims exclusive ownership, but the cited evidence shows a ${Math.round(avg * 100)}% share` });
+              push("warn", "claim", "ownership_unbacked", `claim ${c.id}: "${exclusivityHit}" claims exclusive ownership, but the cited evidence shows a ${Math.round(avg * 100)}% share`, c.id);
           }
         }
         const notCheckableHit = findWordHit(text, NOT_CHECKABLE_WORDS);
         if (notCheckableHit)
-          claimResult.flags.push({ code: "not_checkable_from_git", message: `claim ${c.id}: "${notCheckableHit}" describes something git history cannot show either way — an interview question, not a git check` });
-      }
-
-      // Signals: unauthenticated, since whoever controls the repository controls them.
-      // default_branch/head_on_default_branch are the caller's (verify-proof.mjs talks to
-      // the remote for that); on_default_branch here counts cited commits against that
-      // same branch name once it has been fetched locally.
-      if (signals) {
-        const citedShas = [...allShas];
-        const defaultRef = defaultBranch ? `refs/heads/${defaultBranch}` : null;
-        const onDefaultBranch = defaultRef ? citedShas.filter((sha) => git("merge-base", "--is-ancestor", sha, defaultRef) !== null).length : 0;
-        let committedBySubject = 0;
-        let committedByForge = 0;
-        let committedByOther = 0;
-        for (const sha of citedShas) {
-          const cemail = facts.get(sha)?.committerEmail ?? "";
-          if (!cemail) continue;
-          if (isSubject(cemail, identities)) committedBySubject++;
-          else if (/^noreply@github\.com$/i.test(cemail)) committedByForge++;
-          else committedByOther++;
-        }
-        signalsResult = {
-          default_branch: defaultBranch ?? null,
-          solo_repository: (ev?.context.total_authors ?? 1) <= 1,
-          total_authors: ev?.context.total_authors ?? 0,
-          cited_commits: citedShas.length,
-          on_default_branch: onDefaultBranch,
-          committed_by_subject: committedBySubject,
-          committed_by_forge: committedByForge,
-          committed_by_other: committedByOther,
-        };
+          push("warn", "claim", "not_checkable_from_git", `claim ${c.id}: "${notCheckableHit}" describes something git history cannot show either way — expect a reader to ask about it`, c.id);
       }
     }
   }
 
-  // An evidence item fails only on a trust finding. Its hygiene findings (an unused
-  // measure, a scope too broad to distinguish the claim) still list under its problems.
-  // Without a repository, only the document-level checks ran, so the rest stay unchecked.
-  const failedIds = new Set(findings.filter((f) => f.scope === "evidence" && f.class === "trust").map((f) => f.id));
-  for (const er of evidenceResults.values()) er.status = failedIds.has(er.id) ? "failed" : repoChecked ? "ok" : "unchecked";
-
   return {
     findings,
-    evidence: [...evidenceResults.values()],
-    claims: [...claimResults.values()],
-    signals: signalsResult,
-    citedShas,
-    citedPaths,
-    citedShasByEvidence,
     stats: {
       claims: doc.claims.length,
       evidence: doc.evidence.length,

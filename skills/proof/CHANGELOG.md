@@ -5,6 +5,24 @@ document must contain, what the validator rejects, what the scripts emit.
 `schema/proof.schema.json` holds the accepted range (`proof_version.pattern`)
 and the current version (`proof_version.default`); nothing else does.
 
+## After 0.3.0: the recipient protocol is removed
+
+`proof.json` does not change, so `proof_version` stays 0.3.0. The entries below
+describe the protocol as it was.
+
+- Removed: `verify-proof.mjs`, `sign-proof.mjs`, `schema/verification.schema.json`,
+  the audit pack, the four outcome words, identity binding, and the `verified.*`
+  reports.
+- A reader checks a received proof with the validator and their own clone:
+  `validate-proof.mjs <proof.json> --git --repo <clone>`.
+- The exclusive-word and not-checkable-word flags are now `warn:` lines from the
+  validator. Before, only a recipient's `verification.json` carried them, so the
+  author never saw them. They do not fail a proof.
+- Why: the protocol needed a recipient who installs the skill, and its own limits
+  said that private work is never reproducible, that only a forge noreply email
+  binds an identity, and that a staged history passes. The validator keeps the part
+  that holds: every reference resolves and every number re-derives from git.
+
 ## 0.3.0
 
 A proof's author is a candidate who wants the job, so the document can no longer

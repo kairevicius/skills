@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Renders proof.md / proof.html (or, with --verification, verified.md /
-// verified.html) from a validated proof.json. Thin CLI over
+// Renders proof.md and proof.html from a validated proof.json. Thin CLI over
 // scripts/lib/render.mjs — all formatting decisions live there so the
 // validator's --rendered check can call the same two functions directly.
 //
-// Usage: node render-proof.mjs <proof.json> [--out <dir>] [--md] [--html] [--stdout] [--repo <path>] [--verification <file>]
+// Usage: node render-proof.mjs <proof.json> [--out <dir>] [--md] [--html] [--stdout] [--repo <path>]
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { renderMarkdown, renderHtml } from "./lib/render.mjs";
@@ -15,11 +14,11 @@ function fail(message) {
   process.exit(1);
 }
 
-const USAGE = "usage: render-proof.mjs <proof.json> [--out <dir>] [--md] [--html] [--stdout] [--repo <path>] [--verification <file>]";
+const USAGE = "usage: render-proof.mjs <proof.json> [--out <dir>] [--md] [--html] [--stdout] [--repo <path>]";
 
 function parseArgs(argv) {
   const args = { _: [] };
-  const withValue = { "--out": "out", "--repo": "repo", "--verification": "verification" };
+  const withValue = { "--out": "out", "--repo": "repo" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") {
@@ -53,15 +52,6 @@ try {
   fail(`Could not read or parse ${input}: ${e.message}`);
 }
 
-let verification = null;
-if (args.verification) {
-  try {
-    verification = JSON.parse(readFileSync(args.verification, "utf8"));
-  } catch (e) {
-    fail(`Could not read or parse ${args.verification}: ${e.message}`);
-  }
-}
-
 const wantMd = args.md === true;
 const wantHtml = args.html === true;
 const bothByDefault = !wantMd && !wantHtml;
@@ -81,18 +71,14 @@ const logoSvg =
 
 try {
   if (args.stdout) {
-    process.stdout.write(wantMd ? renderMarkdown(doc, { verification }) : renderHtml(doc, { logoSvg, verification }));
+    process.stdout.write(wantMd ? renderMarkdown(doc) : renderHtml(doc, { logoSvg }));
   } else {
     const outDir = resolve(args.out || dirname(resolve(input)));
     mkdirSync(outDir, { recursive: true });
     const doMd = bothByDefault || wantMd;
     const doHtml = bothByDefault || wantHtml;
-    // A recipient's verified.* never overwrites the candidate's own
-    // proof.*: the two live side by side in the same directory so both the
-    // original claim and its verification stay inspectable.
-    const baseName = verification ? "verified" : "proof";
-    if (doMd) writeFileSync(join(outDir, `${baseName}.md`), renderMarkdown(doc, { verification }));
-    if (doHtml) writeFileSync(join(outDir, `${baseName}.html`), renderHtml(doc, { logoSvg, verification }));
+    if (doMd) writeFileSync(join(outDir, "proof.md"), renderMarkdown(doc));
+    if (doHtml) writeFileSync(join(outDir, "proof.html"), renderHtml(doc, { logoSvg }));
   }
 } catch (e) {
   fail(`Render failed: ${e.message}`);
