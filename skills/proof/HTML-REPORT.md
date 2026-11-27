@@ -2,7 +2,7 @@
 
 `scripts/render-proof.mjs` renders `proof.html` from the same validated
 `proof.json` as `proof.md`, with the same section order and the same honesty
-rules (see `report-template.md`); this file is the specification it
+rules (see `REPORT-TEMPLATE.md`); this file is the specification it
 implements.
 The HTML version exists for one reader: a recruiter who receives a link or a
 file, skims for 30 seconds, and forwards a PDF. Every requirement below serves
@@ -10,8 +10,8 @@ that reader.
 
 ## Design language — a typeset audit paper
 
-The document's identity is verification, so it is set like an audit paper,
-not a web page. The rules:
+The document's identity is checkable evidence, so it is set like an audit
+paper, not a web page. The rules:
 
 - **One family, four sizes, two weights.** The system UI sans
   (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
@@ -34,17 +34,12 @@ not a web page. The rules:
   (table row separators, one rule under the header facts, one above the
   colophon). The trust note is a plain small-type paragraph with a bold
   run-in label, not a bordered callout.
-- **One accent, one meaning.** A single accent hue — verification blue,
-  the vernacular color of a verified badge (`#1DA1F2`) — appears only where
-  something is verifiable or verified: evidence-id links, register ids, the
-  skill-bar fill, the activity bars, the seal, the `:target` row highlight.
+- **One accent, one meaning.** A single accent hue (`#1DA1F2`) appears only
+  where something is checkable: evidence-id links, register ids, the
+  skill-bar fill, the activity bars, the `:target` row highlight.
   Never decoratively. Graphics use the pure hue; small text links use a
   darker step of it (`#0B78BC`) to hold 4.62:1 contrast on the paper
   background (the prior `#0C7ABF` measured 4.49:1 — under the 4.5:1 floor).
-  A verdict or an outcome word is never colored by this accent, or by red or
-  green: see "Recipient view (verify mode)" below — meaning is carried by
-  the word and a glyph, in ink or `--soft`, because color alone can't be
-  trusted to carry a pass/fail distinction on this palette.
 - **Minimal data graphics.** Each skill carries one measurement, at one
   place: on the title line, directly after the skill name — a fixed-width
   3px hairline bar, then the evidence-strength label. Exactly two elements
@@ -69,16 +64,17 @@ not a web page. The rules:
 
 ## Safety
 
-The document embeds candidate-controlled text and a candidate-chosen logo,
-and must be safe to open regardless of what either contains.
+The document embeds text from `proof.json` and a logo from the repository.
+A reader may open a report built from a proof someone else wrote, so it must
+be safe to open regardless of what either contains.
 
 - `<meta http-equiv="Content-Security-Policy" content="default-src 'none';
-  style-src 'unsafe-inline'; img-src data:">` sits in `<head>`, unconditionally,
-  in both the candidate and the recipient view. It blocks everything except
+  style-src 'unsafe-inline'; img-src data:">` sits in `<head>`, unconditionally.
+  It blocks everything except
   the page's own inline stylesheet and `data:` images — consistent with "no
   JavaScript" above, since nothing here needs a script-src allowance.
-- Every candidate-controlled string (claims, descriptions, names, reasons,
-  questions, paths, refs, notes) is HTML-escaped (`&<>"'`) before it reaches
+- Every string from `proof.json` (claims, descriptions, names, paths, refs,
+  notes) is HTML-escaped (`&<>"'`) before it reaches
   the page. Before that, Unicode bidi-override, zero-width, and tag
   characters (the ranges a right-to-left override, a zero-width space, or an
   invisible Unicode tag character fall in) are replaced with a visible
@@ -93,23 +89,16 @@ and must be safe to open regardless of what either contains.
 
 - When `repository.project.logo_path` names an in-tree SVG (at most 64 KB;
   prefer the full mark), the renderer embeds it in a masthead row above the
-  title: the mark, then the repository name (linked to the forge), then —
-  recipient view only — the outcome word. The mark is always an
+  title: the mark, then the repository name (linked to the forge). The mark
+  is always an
   `<img src="data:image/svg+xml;base64,…" alt="">`, never inline `<svg>`
   DOM: an image loaded this way cannot execute script or be reached by page
-  CSS, so a candidate-supplied logo can't hide the outcome or run anything,
-  even though its bytes are untrusted. Set around 20px tall; prefer the full
+  CSS, so a logo can't run anything, even though its bytes are untrusted. Set around 20px tall; prefer the full
   logo (mark + wordmark) over an icon-only mark when the tree carries both.
 - Never fetch a logo from the network, at render time or generation time —
   the analysis is local; in-tree assets only. No logo found means no mark:
-  the masthead keeps the repo name (and, in a recipient view, the outcome).
+  the masthead keeps the repo name.
 - When `redacted` is true, render no mark and no repository name.
-- The seal (a scalloped eight-lobed badge with a white check, inline SVG in
-  the accent color — this one small graphic stays inline DOM, since it is
-  the renderer's own fixed markup, never candidate-supplied) appears only in
-  a recipient view, and only when the outcome is `reproduced` **and**
-  `identity.status` is `bound`. It is never present in the candidate's own
-  `proof.html` — see "Recipient view (verify mode)" below.
 
 ## Theming
 
@@ -130,7 +119,7 @@ and must be safe to open regardless of what either contains.
 - Hyperlinks keep their text; do not inject URLs after links (SHAs and paths
   are already printed as text in the registers).
 
-## Navigation and verification affordances
+## Navigation and checking affordances
 
 - Every evidence-id suffix on a bullet or register row is an anchor link
   (`href="#e7"`) to that row in the evidence register; give register rows
@@ -185,7 +174,7 @@ and must be safe to open regardless of what either contains.
 - The Skills section carries the one-line bar legend ("the bar shows how
   strongly this repository's history backs the claims beneath it — evidence
   strength, not a skill rating. Scores and levels are self-assessed."), and
-  levels render as the evidence-strength words from `report-template.md`
+  levels render as the evidence-strength words from `REPORT-TEMPLATE.md`
   ("Extensive evidence", "Strong evidence", …), never as bare proficiency
   adjectives. The claims register's confidence column header reads
   "self-assessed conf." for the same reason: a score or level the subject
@@ -208,54 +197,5 @@ and must be safe to open regardless of what either contains.
 - The registers are the appendix, not the pitch: everything a recruiter needs
   in the first screenful (who / what role / trust / recency), registers below.
 
-## Recipient view (verify mode)
-
-`renderHtml(doc, { logoSvg, verification })`, where `verification` is a
-finalized `verification.json` a recipient produced with their own
-`verify-proof.mjs`, run against the exact bytes of the candidate's
-`proof.json`. With `verification` null or omitted (the default), the output
-is byte-identical to the candidate `proof.html` described above — the same
-stylesheet, the same hex-color set, no new chrome. `verification` adds three
-things, all reusing existing tokens (never a new hex value, never a second
-accent meaning):
-
-- **Masthead outcome.** The masthead's right-hand slot (`.masthead .outcome`,
-  colored `--soft`) carries the outcome in plain words: "Reproduced",
-  "Contradicted", "Inconclusive", or "Not reproducible". Only when the
-  outcome is `reproduced` **and** `identity.status` is `bound` does the slot
-  switch to `.outcome.sealed` (colored `--accent-text`) and add the seal SVG
-  plus "Verified by {verified_by} · {verified_at, date only}". Every other
-  combination — including a `reproduced` outcome with an unbound identity —
-  shows the bare word, no seal. Outcome words are never red or green: a
-  verdict is carried by the word and, per claim, a glyph, never by color
-  alone (this palette's accent is only 2.75:1 on the paper background, below
-  the floor for meaning-bearing color).
-- **A "Verification" section**, rendered between "Weak or no evidence" and
-  the claims register (reusing the existing `h2`, `p.body`, `p.body.dim`,
-  and `ul.gaps` styles — no new CSS beyond what's listed below): the reason;
-  identity (status, account, signature, each email's status, and a standing
-  note that an unbound identity means the applicant's ownership of these
-  addresses was not proven); evidence counts; signals, when present,
-  labelled "unauthenticated — whoever controls the repository controls
-  these"; problems; notes; the tool/git/node environment; and, always, the
-  closing line "A person makes the hiring decision; this report is evidence
-  for it."
-- **Per-claim verdicts.** Each skill bullet and each claims-register row is
-  prefixed with a verdict glyph and word: `✓ supported`, `◐ partial`,
-  `✗ unsupported`, or `? not assessable`. A claim carrying any mechanical
-  `problems` always reads `✗ unsupported (mechanical)`, regardless of the
-  audit verdict. The claims-register `<td>` additionally carries a second
-  line, after a `<br>`, in a new `.claim-detail` rule (`color: var(--soft)`,
-  never `--faint` — 3.40:1 is too low for small text): the audit's reason,
-  its interview question, ownership facts per cited evidence item ("e1: 82%
-  blame, 118 of 140 commits"), and any advisory flags. This lives inside the
-  existing "claim" column, not a new column, so it doesn't overflow a narrow
-  screen. The evidence-register `<td>` gets the same `.claim-detail` second
-  line: status, then each number's class and source ("205 = subject commits
-  touching apps/website/**", or "17: unbacked"). An **Interview questions**
-  section, after the evidence register, lists each claim's audit question
-  (reusing `ul.gaps`, each item linking back to its claim's register row).
-
-Every claim register row carries `id="{claim.id}"` (candidate view too),
-matching the existing evidence-row `id`/`:target` pattern, so a recipient's
-tooling can deep-link to either register from outside the document.
+Every claim register row carries `id="{claim.id}"`, matching the evidence-row
+`id`/`:target` pattern, so a reader can deep-link to either register.

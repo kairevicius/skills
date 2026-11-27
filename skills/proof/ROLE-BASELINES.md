@@ -6,7 +6,7 @@ list of whatever the author happened to think of; with one, it is a checklist a
 reader can audit. `subject.role_family` selects the table; absent means
 `software_engineering`.
 
-How to use it in step 7 of the workflow:
+How to use it in Phase 5 of the workflow:
 
 1. Take the table for the subject's role family.
 2. For each row, ask: does the git history show this? Look at directories,

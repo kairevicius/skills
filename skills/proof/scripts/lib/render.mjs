@@ -2,16 +2,6 @@
 // document. Both renderers read the same document and share every helper
 // below, so the two reports can never drift from each other or from the data.
 //
-// Both functions also take an optional `verification` (a finalized
-// verification.json produced by a recipient's own `verify-proof.mjs`). With
-// verification omitted, the output is exactly the candidate's own report —
-// unchanged byte for byte from what a recipient with no verification gets —
-// so the validator's `--rendered` parity check can call these functions with
-// no second argument. With it, the same document grows a recipient-only
-// layer: a plain-word outcome, a Verification section, and a verdict on each
-// claim. Nothing the candidate's file asserts is trusted; every recipient
-// fact comes from `verification`, never from `doc` itself.
-//
 // Design reference: REPORT-TEMPLATE.md (markdown) and
 // HTML-REPORT.md (html) are the contracts; a hand-accepted
 // rendering of a real proof.json is the concrete "reproduce this look"
@@ -57,16 +47,6 @@ const CATEGORY_LABELS = {
   tooling: "Developer tooling",
   other: "Other demonstrated work",
 };
-
-const OUTCOME_LABELS = {
-  reproduced: "Reproduced",
-  contradicted: "Contradicted",
-  inconclusive: "Inconclusive",
-  not_reproducible: "Not reproducible",
-};
-
-const VERDICT_GLYPH = { supported: "✓", partial: "◐", unsupported: "✗", not_assessable: "?" };
-const VERDICT_LABEL = { supported: "supported", partial: "partial", unsupported: "unsupported", not_assessable: "not assessable" };
 
 const MAX_LOGO_BYTES = 64 * 1024;
 
@@ -198,10 +178,9 @@ export function evidenceHref(evidence, doc) {
 // Unicode bidi-override, zero-width, and tag characters can visually reorder
 // or hide text — or, run together, smuggle a message to an AI reader — with
 // no HTML syntax at all, so `&<>"'` escaping alone doesn't make a
-// candidate-controlled string safe to display. Replace them with a visible
+// string from proof.json safe to display. Replace them with a visible
 // `\u{XXXX}` escape before any other formatting, in both renderers: a report
 // this hides from is a report a viewer can't check.
-// Keep this set equal to HIDDEN_RANGES in verify-proof.mjs.
 const HIDDEN_CHAR_RE = /[\u00AD\u034F\u061C\u115F\u1160\u3164\uFFA0\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFE00-\uFE0E\uFEFF\u{1D173}-\u{1D17A}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]|(?<![\p{Extended_Pictographic}0-9#*])\uFE0F/gu;
 
 function escapeHidden(str) {
@@ -217,7 +196,7 @@ function escapeHtml(str) {
   ));
 }
 
-// Plain-prose markdown insertion. The text is the candidate's, so it must stay one inline
+// Plain-prose markdown insertion. The text comes from proof.json, so it must stay one inline
 // run of plain text: a line break could start a heading, a table or a forged section, and
 // "<" could open raw HTML, a comment that swallows the report, or a remote image. Line
 // breaks fold to a space, and the characters that open markup are escaped. Underscores
@@ -342,9 +321,9 @@ function capabilityLabels(doc) {
 
 const TRUST_NOTE_TEXT =
   "The subject generated this report from the repository's git history. " +
-  "Every number and claim cites evidence in the registers below; a " +
-  "recipient with access to the repository can re-derive them with " +
-  "{{CODE:/proof verify}}. The gaps section lists what the repository does " +
+  "Every number and claim cites evidence in the registers below. Anyone " +
+  "with the repository can re-derive them by running " +
+  "{{CODE:validate-proof.mjs --git}} on proof.json. The gaps section lists what the repository does " +
   "{{B:not}} show, on purpose. The report is also bounded to this " +
   "repository's git history: work that happens outside code — design, " +
   "product direction, planning, review — does not appear here. Read it as " +
@@ -352,138 +331,21 @@ const TRUST_NOTE_TEXT =
 
 function trustNoteMd() {
   return TRUST_NOTE_TEXT
-    .replace("{{CODE:/proof verify}}", "`/proof verify`")
+    .replace("{{CODE:validate-proof.mjs --git}}", "`validate-proof.mjs --git`")
     .replace("{{B:not}}", "NOT");
 }
 
 function trustNoteHtml() {
   return TRUST_NOTE_TEXT
-    .replace("{{CODE:/proof verify}}", "<code>/proof verify</code>")
+    .replace("{{CODE:validate-proof.mjs --git}}", "<code>validate-proof.mjs --git</code>")
     .replace("{{B:not}}", "<b>not</b>");
-}
-
-/* ---------------------------------- verification (recipient view) ---------------------------------- */
-
-function claimVerdict(verifClaim) {
-  if (!verifClaim) return null;
-  if (verifClaim.problems && verifClaim.problems.length > 0) {
-    return { glyph: "✗", label: "unsupported (mechanical)" };
-  }
-  const verdict = verifClaim.audit?.verdict;
-  return { glyph: VERDICT_GLYPH[verdict] ?? "?", label: VERDICT_LABEL[verdict] ?? "not assessable" };
-}
-
-// The verdict prefix is built from fixed, non-candidate-controlled
-// vocabulary (a glyph and one of four English words), so it needs no
-// hidden-character or HTML escaping of its own — only the surrounding
-// renderer decides how to join it to the (escaped) claim text.
-function verdictPrefixMd(verifClaim) {
-  const verdict = claimVerdict(verifClaim);
-  return verdict ? `${verdict.glyph} ${verdict.label} — ` : "";
-}
-
-function verdictPrefixHtml(verifClaim) {
-  const verdict = claimVerdict(verifClaim);
-  return verdict ? `${verdict.glyph} ${escapeHtml(verdict.label)} — ` : "";
-}
-
-// Summarizes each cited evidence item's ownership facts (blame share, the
-// subject's share of touching commits, other contributors) into one clause
-// per evidence id, for the claim register's detail line.
-function ownershipSummary(claim, vEvidenceMap) {
-  if (!vEvidenceMap) return null;
-  const facts = [];
-  for (const eid of claim.evidence_refs) {
-    const ownership = vEvidenceMap.get(eid)?.ownership;
-    if (!ownership) continue;
-    const bits = [];
-    if (ownership.blame_share != null) bits.push(`${pct(ownership.blame_share)}% blame`);
-    bits.push(`${commas(ownership.subject_commits)} of ${commas(ownership.total_commits)} commits`);
-    if (ownership.other_identities > 0) {
-      bits.push(`${commas(ownership.other_identities)} other contributor${ownership.other_identities === 1 ? "" : "s"}`);
-    }
-    facts.push(`${eid}: ${bits.join(", ")}`);
-  }
-  return facts.length > 0 ? facts.join("; ") : null;
-}
-
-// The claim register's second line: mechanical problems, the audit's reason
-// and interview question, ownership facts, and advisory flags — plain
-// strings the caller escapes for its own output format.
-function claimDetailParts(claim, verifClaim, vEvidenceMap) {
-  if (!verifClaim) return [];
-  const parts = [];
-  for (const problem of verifClaim.problems ?? []) parts.push(problem.message);
-  if (verifClaim.audit?.reason) parts.push(verifClaim.audit.reason);
-  if (verifClaim.audit?.question) parts.push(`Ask: ${verifClaim.audit.question}`);
-  const ownership = ownershipSummary(claim, vEvidenceMap);
-  if (ownership) parts.push(`Ownership: ${ownership}`);
-  for (const flag of verifClaim.flags ?? []) parts.push(flag.message);
-  return parts;
-}
-
-// The evidence register's second line: status, then each number's class and
-// source ("205 = subject commits touching apps/website/**"), so a recipient
-// can see exactly what was re-derived, self-reported, or left unbacked.
-function evidenceDetailParts(verifEvidence) {
-  if (!verifEvidence) return [];
-  const parts = [`status: ${verifEvidence.status}`];
-  for (const problem of verifEvidence.problems ?? []) parts.push(problem.message);
-  for (const number of verifEvidence.numbers ?? []) {
-    if (number.class === "rederived") parts.push(`${number.raw} = ${number.source}`);
-    else if (number.class === "self_reported") parts.push(`${number.raw}: self-reported, ${number.source}`);
-    else parts.push(`${number.raw}: unbacked`);
-  }
-  return parts;
-}
-
-const IDENTITY_MEANING = {
-  bound: "",
-  unbound: " An unbound identity means the applicant's ownership of these addresses was not proven.",
-  conflict: " A conflict means a bad signature, or an email that belongs to a different account: ask about it.",
-};
-
-function identitySentence(identity) {
-  const account = identity.account ? `account ${identity.account.host}/${identity.account.login}` : "no account declared";
-  const emails = identity.emails.map((e) => `${e.email} (${e.status}, ${e.method})`).join(", ");
-  return `${identity.status}: ${account}, signature ${identity.signature}. Emails: ${emails}.${IDENTITY_MEANING[identity.status] ?? ""}`;
-}
-
-function countsSentence(counts) {
-  return `${commas(counts.evidence_failed)} of ${commas(counts.evidence_total)} evidence items failed. ` +
-    `${commas(counts.numbers_rederived)} numbers re-derived, ${commas(counts.numbers_self_reported)} ` +
-    `self-reported, ${commas(counts.numbers_unbacked)} unbacked.`;
-}
-
-function signalsSentence(signals) {
-  const who = signals.solo_repository ? "a solo repository" : `${commas(signals.total_authors)} contributors`;
-  return `${who}. ${commas(signals.cited_commits)} cited commits, ${commas(signals.on_default_branch)} of them ` +
-    `on the default branch (${signals.default_branch ?? "unknown"}). Committed by the subject: ` +
-    `${commas(signals.committed_by_subject)}; by the forge: ${commas(signals.committed_by_forge)}; ` +
-    `by someone else: ${commas(signals.committed_by_other)}.`;
-}
-
-function outcomeSealed(verification) {
-  return verification.outcome === "reproduced" && verification.identity?.status === "bound";
-}
-
-function mastheadWordMd(verification) {
-  const word = OUTCOME_LABELS[verification.outcome] ?? verification.outcome;
-  if (!outcomeSealed(verification)) return `**${word}**`;
-  const by = mdText(verification.verified_by ?? "an unnamed reviewer");
-  const date = verification.verified_at ? verification.verified_at.slice(0, 10) : "";
-  return `**${word}** — Verified by ${by} · ${date}`;
 }
 
 /* ---------------------------------- markdown ---------------------------------- */
 
-export function renderMarkdown(doc, { verification = null } = {}) {
+export function renderMarkdown(doc) {
   const claims = claimMap(doc);
-  const vClaimMap = verification ? new Map(verification.claims.map((c) => [c.id, c])) : null;
-  const vEvidenceMap = verification ? new Map(verification.evidence.map((e) => [e.id, e])) : null;
   const sections = [];
-
-  if (verification) sections.push(mastheadWordMd(verification));
 
   sections.push(`# Proof of work — ${mdText(projectTitle(doc))}`);
 
@@ -516,7 +378,7 @@ export function renderMarkdown(doc, { verification = null } = {}) {
     const bullets = skill.claim_refs
       .map((ref) => claims.get(ref))
       .filter(Boolean)
-      .map((claim) => skillBulletMd(claim, vClaimMap?.get(claim.id)));
+      .map((claim) => skillBulletMd(claim));
     skillLines.push([`### ${mdText(skill.name)}  ${bar(skill.score)}  ${levelLabel(skill.level)}`, ...bullets].join("\n"));
   }
   sections.push(skillLines.join("\n\n"));
@@ -538,15 +400,8 @@ export function renderMarkdown(doc, { verification = null } = {}) {
 
   sections.push(["## Weak or no evidence", doc.gaps.map((g) => `– ${mdText(g)}`).join("\n")].join("\n\n"));
 
-  if (verification) sections.push(renderVerificationSectionMd(verification));
-
-  sections.push(["## Claims register", claimsTableMd(doc, vClaimMap, vEvidenceMap)].join("\n\n"));
-  sections.push(["## Evidence register", evidenceTableMd(doc, vEvidenceMap)].join("\n\n"));
-
-  if (verification) {
-    const questions = interviewQuestionsMd(doc, vClaimMap);
-    if (questions) sections.push(["## Interview questions", questions].join("\n\n"));
-  }
+  sections.push(["## Claims register", claimsTableMd(doc)].join("\n\n"));
+  sections.push(["## Evidence register", evidenceTableMd(doc)].join("\n\n"));
 
   sections.push(["## Provenance", provenanceParagraphMd(doc)].join("\n\n"));
 
@@ -583,18 +438,14 @@ function authorshipNarrative(doc) {
   return `${share}% of authored commits carry an AI co-author trailer${countClause}. The history shows the subject directing generation and refining the result through review, testing, and follow-up commits on the same files — a demonstrated capability, not a caveat.`;
 }
 
-function skillBulletMd(claim, verifClaim) {
-  const prefix = verdictPrefixMd(verifClaim);
-  return `- ${prefix}${mdText(claim.short ?? claim.claim)} (${claim.evidence_refs.join(", ")})`;
+function skillBulletMd(claim) {
+  return `- ${mdText(claim.short ?? claim.claim)} (${claim.evidence_refs.join(", ")})`;
 }
 
-function claimRowMd(claim, verifClaim, vEvidenceMap) {
-  let claimCell = verdictPrefixMd(verifClaim) + mdCell(claim.claim);
-  const detail = claimDetailParts(claim, verifClaim, vEvidenceMap);
-  if (detail.length > 0) claimCell += `<br>${detail.map(mdCell).join(" · ")}`;
+function claimRowMd(claim) {
   const cells = [
     claim.id,
-    claimCell,
+    mdCell(claim.claim),
     claim.category,
     claim.confidence.toFixed(2),
     claim.authorship,
@@ -603,8 +454,8 @@ function claimRowMd(claim, verifClaim, vEvidenceMap) {
   return `| ${cells.join(" | ")} |`;
 }
 
-function claimsTableMd(doc, vClaimMap, vEvidenceMap) {
-  const rows = doc.claims.map((c) => claimRowMd(c, vClaimMap?.get(c.id), vEvidenceMap));
+function claimsTableMd(doc) {
+  const rows = doc.claims.map((c) => claimRowMd(c));
   return [
     "| id | claim | category | self-assessed confidence | authorship | evidence |",
     "|----|-------|----------|-----------:|------------|----------|",
@@ -612,52 +463,18 @@ function claimsTableMd(doc, vClaimMap, vEvidenceMap) {
   ].join("\n");
 }
 
-function evidenceRowMd(evidence, verifEvidence) {
-  let descriptionCell = mdCell(evidence.description);
-  const detail = evidenceDetailParts(verifEvidence);
-  if (detail.length > 0) descriptionCell += `<br>${detail.map(mdCell).join(" · ")}`;
-  const cells = [evidence.id, evidence.type, mdCell(evidence.ref), descriptionCell];
+function evidenceRowMd(evidence) {
+  const cells = [evidence.id, evidence.type, mdCell(evidence.ref), mdCell(evidence.description)];
   return `| ${cells.join(" | ")} |`;
 }
 
-function evidenceTableMd(doc, vEvidenceMap) {
-  const rows = doc.evidence.map((e) => evidenceRowMd(e, vEvidenceMap?.get(e.id)));
+function evidenceTableMd(doc) {
+  const rows = doc.evidence.map((e) => evidenceRowMd(e));
   return [
     "| id | type | ref | description |",
     "|----|------|-----|-------------|",
     ...rows,
   ].join("\n");
-}
-
-function interviewQuestionsMd(doc, vClaimMap) {
-  const items = [];
-  for (const claim of doc.claims) {
-    const question = vClaimMap.get(claim.id)?.audit?.question;
-    if (question) items.push(`- **${claim.id}.** ${mdText(question)}`);
-  }
-  return items.length > 0 ? items.join("\n") : null;
-}
-
-function renderVerificationSectionMd(verification) {
-  const blocks = [mdText(verification.reason)];
-  blocks.push(`**Identity.** ${mdText(identitySentence(verification.identity))}`);
-  blocks.push(`**Evidence.** ${countsSentence(verification.counts)}`);
-  if (verification.signals) {
-    blocks.push(
-      "**Signals** (unauthenticated — whoever controls the repository controls these). " +
-      mdText(signalsSentence(verification.signals)),
-    );
-  }
-  if (verification.problems.length > 0) {
-    blocks.push(["**Problems**", ...verification.problems.map((p) => `– ${mdText(p.message)}`)].join("\n"));
-  }
-  if (verification.notes.length > 0) {
-    blocks.push(["**Notes**", ...verification.notes.map((n) => `– ${mdText(n)}`)].join("\n"));
-  }
-  const env = verification.environment;
-  blocks.push(`Environment: ${mdText(env.tool)}, git ${mdText(env.git)}, node ${mdText(env.node)}.`);
-  blocks.push("A person makes the hiring decision; this report is evidence for it.");
-  return ["## Verification", blocks.join("\n\n")].join("\n\n");
 }
 
 function provenanceParagraphMd(doc) {
@@ -671,10 +488,8 @@ function provenanceParagraphMd(doc) {
 
 /* ---------------------------------- html ---------------------------------- */
 
-export function renderHtml(doc, { logoSvg = null, verification = null } = {}) {
+export function renderHtml(doc, { logoSvg = null } = {}) {
   const claims = claimMap(doc);
-  const vClaimMap = verification ? new Map(verification.claims.map((c) => [c.id, c])) : null;
-  const vEvidenceMap = verification ? new Map(verification.evidence.map((e) => [e.id, e])) : null;
   const title = projectTitle(doc);
   const docTitle = doc.repository.redacted
     ? `Proof of work — ${escapeHtml(doc.subject.name)}`
@@ -694,17 +509,15 @@ export function renderHtml(doc, { logoSvg = null, verification = null } = {}) {
   parts.push("</head>");
   parts.push("<body>");
   parts.push("<main>");
-  parts.push(renderHeaderHtml(doc, title, logo, verification));
+  parts.push(renderHeaderHtml(doc, title, logo));
   parts.push(renderProjectHtml(doc));
-  parts.push(renderSkillsHtml(doc, claims, vClaimMap));
+  parts.push(renderSkillsHtml(doc, claims));
   parts.push(renderStackHtml(doc));
   parts.push(renderCapabilitiesHtml(doc));
   parts.push(renderAuthorshipHtml(doc));
   parts.push(renderGapsHtml(doc));
-  if (verification) parts.push(renderVerificationSectionHtml(verification));
-  parts.push(renderClaimsTableHtml(doc, vClaimMap, vEvidenceMap));
-  parts.push(renderEvidenceTableHtml(doc, vEvidenceMap));
-  if (verification) parts.push(renderInterviewQuestionsHtml(doc, vClaimMap));
+  parts.push(renderClaimsTableHtml(doc));
+  parts.push(renderEvidenceTableHtml(doc));
   parts.push(renderProvenanceHtml(doc));
   parts.push("</main>");
   parts.push("</body>");
@@ -714,26 +527,16 @@ export function renderHtml(doc, { logoSvg = null, verification = null } = {}) {
 }
 
 // Always an inert raster image, never inline `<svg>` DOM: an `<img>` loading
-// a data: URI cannot run script or be reached by page CSS, so a candidate's
-// logo can't hide the outcome or execute anything, even though its bytes are
-// untrusted. Still capped at 64 KB.
+// a data: URI cannot run script or be reached by page CSS, so a repository's
+// logo can't execute anything, even though its bytes are untrusted. Still
+// capped at 64 KB.
 function logoImgHtml(logoSvg) {
   if (!logoSvg || Buffer.byteLength(logoSvg, "utf8") > MAX_LOGO_BYTES) return null;
   const b64 = Buffer.from(logoSvg, "utf8").toString("base64");
   return `<img class="mark" src="data:image/svg+xml;base64,${b64}" alt="">`;
 }
 
-function renderOutcomeHtml(verification) {
-  const word = OUTCOME_LABELS[verification.outcome] ?? verification.outcome;
-  if (!outcomeSealed(verification)) {
-    return `<span class="outcome">${escapeHtml(word)}</span>`;
-  }
-  const by = escapeHtml(verification.verified_by ?? "an unnamed reviewer");
-  const date = verification.verified_at ? escapeHtml(verification.verified_at.slice(0, 10)) : "";
-  return `<span class="outcome sealed">${SEAL_SVG}${escapeHtml(word)} — Verified by ${by} · ${date}</span>`;
-}
-
-function renderMastheadHtml(doc, logo, verification) {
+function renderMastheadHtml(doc, logo) {
   const items = [];
   if (logo) items.push(logo);
   if (!doc.repository.redacted && doc.repository.name) {
@@ -742,13 +545,12 @@ function renderMastheadHtml(doc, logo, verification) {
       ? `<a class="repo" href="${escapeHtml(base)}">${escapeHtml(doc.repository.name)}</a>`
       : `<span class="repo">${escapeHtml(doc.repository.name)}</span>`);
   }
-  if (verification) items.push(renderOutcomeHtml(verification));
   if (items.length === 0) return "";
   return `    <div class="masthead">\n      ${items.join("\n      ")}\n    </div>\n`;
 }
 
-function renderHeaderHtml(doc, title, logo, verification) {
-  const masthead = renderMastheadHtml(doc, logo, verification);
+function renderHeaderHtml(doc, title, logo) {
+  const masthead = renderMastheadHtml(doc, logo);
   const headline = doc.subject.headline ? lowerFirst(doc.subject.headline) : null;
   const headlineHtml = headline
     ? `<p class="headline"><span class="who">${escapeHtml(doc.subject.name)}</span> — ${escapeHtml(headline)}</p>`
@@ -833,12 +635,12 @@ function renderProjectHtml(doc) {
   return lines.join("\n");
 }
 
-function skillBulletHtml(claim, verifClaim) {
+function skillBulletHtml(claim) {
   const eids = claim.evidence_refs.map((id) => `<a href="#${id}">${id}</a>`).join(", ");
-  return `      <li>${verdictPrefixHtml(verifClaim)}${escapeHtml(claim.short ?? claim.claim)} <span class="eids">(${eids})</span></li>`;
+  return `      <li>${escapeHtml(claim.short ?? claim.claim)} <span class="eids">(${eids})</span></li>`;
 }
 
-function renderSkillsHtml(doc, claims, vClaimMap) {
+function renderSkillsHtml(doc, claims) {
   const lines = [
     "  <h2>Skills</h2>",
     "  <p class=\"legend\">The bar shows how strongly this repository's history backs the claims beneath it — " +
@@ -848,7 +650,7 @@ function renderSkillsHtml(doc, claims, vClaimMap) {
     const bullets = skill.claim_refs
       .map((ref) => claims.get(ref))
       .filter(Boolean)
-      .map((claim) => skillBulletHtml(claim, vClaimMap?.get(claim.id)))
+      .map((claim) => skillBulletHtml(claim))
       .join("\n");
     lines.push([
       '  <div class="skill">',
@@ -895,41 +697,13 @@ function renderGapsHtml(doc) {
   return ['  <h2>Weak or no evidence</h2>', '  <ul class="gaps">', items, "  </ul>"].join("\n");
 }
 
-function renderVerificationSectionHtml(verification) {
-  const parts = ["  <h2>Verification</h2>", `  <p class="body">${escapeHtml(verification.reason)}</p>`];
-  parts.push(`  <p class="body dim"><b>Identity.</b> ${escapeHtml(identitySentence(verification.identity))}</p>`);
-  parts.push(`  <p class="body dim"><b>Evidence.</b> ${escapeHtml(countsSentence(verification.counts))}</p>`);
-  if (verification.signals) {
-    parts.push(
-      '  <p class="body dim"><b>Signals</b> (unauthenticated — whoever controls the repository controls these). ' +
-      `${escapeHtml(signalsSentence(verification.signals))}</p>`,
-    );
-  }
-  if (verification.problems.length > 0) {
-    const items = verification.problems.map((p) => `    <li>${escapeHtml(p.message)}</li>`).join("\n");
-    parts.push(['  <p class="body dim"><b>Problems</b></p>', '  <ul class="gaps">', items, "  </ul>"].join("\n"));
-  }
-  if (verification.notes.length > 0) {
-    const items = verification.notes.map((n) => `    <li>${escapeHtml(n)}</li>`).join("\n");
-    parts.push(['  <p class="body dim"><b>Notes</b></p>', '  <ul class="gaps">', items, "  </ul>"].join("\n"));
-  }
-  const env = verification.environment;
-  parts.push(`  <p class="body dim">Environment: ${escapeHtml(env.tool)}, git ${escapeHtml(env.git)}, node ${escapeHtml(env.node)}.</p>`);
-  parts.push('  <p class="body dim">A person makes the hiring decision; this report is evidence for it.</p>');
-  return parts.join("\n");
-}
-
-function claimRowHtml(claim, verifClaim, vEvidenceMap) {
+function claimRowHtml(claim) {
   const eids = claim.evidence_refs.map((id) => `<a href="#${id}">${id}</a>`).join(", ");
-  const detail = claimDetailParts(claim, verifClaim, vEvidenceMap);
-  const detailHtml = detail.length > 0
-    ? `<br><span class="claim-detail">${detail.map(escapeHtml).join(" · ")}</span>`
-    : "";
-  return `      <tr id="${claim.id}"><td class="id">${claim.id}</td><td>${verdictPrefixHtml(verifClaim)}${escapeHtml(claim.claim)}${detailHtml}</td><td><span class="tag">${escapeHtml(claim.category)}</span></td><td class="num">${claim.confidence.toFixed(2)}</td><td><span class="tag">${escapeHtml(claim.authorship)}</span></td><td class="eids">${eids}</td></tr>`;
+  return `      <tr id="${claim.id}"><td class="id">${claim.id}</td><td>${escapeHtml(claim.claim)}</td><td><span class="tag">${escapeHtml(claim.category)}</span></td><td class="num">${claim.confidence.toFixed(2)}</td><td><span class="tag">${escapeHtml(claim.authorship)}</span></td><td class="eids">${eids}</td></tr>`;
 }
 
-function renderClaimsTableHtml(doc, vClaimMap, vEvidenceMap) {
-  const rows = doc.claims.map((c) => claimRowHtml(c, vClaimMap?.get(c.id), vEvidenceMap));
+function renderClaimsTableHtml(doc) {
+  const rows = doc.claims.map((c) => claimRowHtml(c));
   return [
     "  <h2>Claims register</h2>",
     '  <div class="tablewrap">',
@@ -943,7 +717,7 @@ function renderClaimsTableHtml(doc, vClaimMap, vEvidenceMap) {
   ].join("\n");
 }
 
-function evidenceRowHtml(evidence, doc, verifEvidence) {
+function evidenceRowHtml(evidence, doc) {
   const href = evidenceHref(evidence, doc);
   const refText = evidence.type === "commit"
     ? shaShort(evidence.ref)
@@ -951,15 +725,11 @@ function evidenceRowHtml(evidence, doc, verifEvidence) {
       ? evidence.ref.split("..").map(shaShort).join("..")
       : evidence.ref;
   const refCell = href ? `<a href="${escapeHtml(href)}">${escapeHtml(refText)}</a>` : escapeHtml(refText);
-  const detail = evidenceDetailParts(verifEvidence);
-  const detailHtml = detail.length > 0
-    ? `<br><span class="claim-detail">${detail.map(escapeHtml).join(" · ")}</span>`
-    : "";
-  return `      <tr id="${evidence.id}"><td class="id">${evidence.id}</td><td><span class="tag">${escapeHtml(evidence.type)}</span></td><td class="ref">${refCell}</td><td>${escapeHtml(evidence.description)}${detailHtml}</td></tr>`;
+  return `      <tr id="${evidence.id}"><td class="id">${evidence.id}</td><td><span class="tag">${escapeHtml(evidence.type)}</span></td><td class="ref">${refCell}</td><td>${escapeHtml(evidence.description)}</td></tr>`;
 }
 
-function renderEvidenceTableHtml(doc, vEvidenceMap) {
-  const rows = doc.evidence.map((e) => evidenceRowHtml(e, doc, vEvidenceMap?.get(e.id)));
+function renderEvidenceTableHtml(doc) {
+  const rows = doc.evidence.map((e) => evidenceRowHtml(e, doc));
   return [
     "  <h2>Evidence register</h2>",
     '  <div class="tablewrap">',
@@ -973,16 +743,6 @@ function renderEvidenceTableHtml(doc, vEvidenceMap) {
   ].join("\n");
 }
 
-function renderInterviewQuestionsHtml(doc, vClaimMap) {
-  const items = [];
-  for (const claim of doc.claims) {
-    const question = vClaimMap.get(claim.id)?.audit?.question;
-    if (question) items.push(`    <li><a href="#${claim.id}">${claim.id}</a>. ${escapeHtml(question)}</li>`);
-  }
-  if (items.length === 0) return "";
-  return ["  <h2>Interview questions</h2>", '  <ul class="gaps">', items.join("\n"), "  </ul>"].join("\n");
-}
-
 function renderProvenanceHtml(doc) {
   const notes = doc.provenance.notes ? ` ${escapeHtml(doc.provenance.notes)}` : "";
   return [
@@ -994,21 +754,10 @@ function renderProvenanceHtml(doc) {
   ].join("\n");
 }
 
-const SEAL_SVG =
-  '<svg class="seal" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">' +
-  '<g fill="currentColor"><circle cx="19" cy="12" r="4.8"/><circle cx="16.95" cy="16.95" r="4.8"/>' +
-  '<circle cx="12" cy="19" r="4.8"/><circle cx="7.05" cy="16.95" r="4.8"/><circle cx="5" cy="12" r="4.8"/>' +
-  '<circle cx="7.05" cy="7.05" r="4.8"/><circle cx="12" cy="5" r="4.8"/><circle cx="16.95" cy="7.05" r="4.8"/>' +
-  '<circle cx="12" cy="12" r="9.5"/></g>' +
-  '<path d="M7 12.6l3.5 3.5 6.5-6.9" fill="none" stroke="#fff" stroke-width="2.5"/></svg>';
-
 // One family, four sizes, two weights; one light palette with no
 // prefers-color-scheme override (the report renders the same in every
 // viewer, like the PDF it becomes); no chrome — hierarchy comes from type
 // and hairline rules only. See HTML-REPORT.md for the rationale.
-// The candidate and recipient views share this exact stylesheet: a
-// recipient-only element (the outcome word, the claim-detail line) is always
-// styled from one of these existing tokens, never a new hex value.
 const CSS = `
   :root {
     --paper: #fcfcfa;
@@ -1038,9 +787,6 @@ const CSS = `
   .masthead .mark { flex: none; display: block; height: 20px; width: auto; }
   .masthead .repo { font: var(--type-data); color: var(--soft); text-decoration: none; }
   .masthead .repo:hover { text-decoration: underline; }
-  .masthead .outcome { margin-left: auto; font: var(--type-data); color: var(--soft); }
-  .masthead .outcome.sealed { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--accent-text); }
-  .masthead .seal { flex: none; color: var(--accent); }
 
   h1 { margin-top: 2.4rem; font: var(--type-title); letter-spacing: -0.02em; }
   h1 .quiet { color: var(--faint); font-weight: 400; }
@@ -1098,7 +844,6 @@ const CSS = `
   .ref { font: var(--type-data); word-break: break-all; }
   .ref a { color: var(--accent-text); text-decoration: none; }
   .ref a:hover { text-decoration: underline; }
-  .claim-detail { color: var(--soft); }
   tr:target td { background: var(--accent-soft); }
 
   .prov { margin-top: 3.5rem; padding-top: 1.4rem; border-top: 1px solid var(--line); font: var(--type-caption); color: var(--soft); }

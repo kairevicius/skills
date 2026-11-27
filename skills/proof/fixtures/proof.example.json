@@ -169,6 +169,6 @@
     "generator": "proof-skill/0.3.0",
     "model": "claude-fable-5",
     "environment": { "git": "2.54.0", "node": "v24.13.0" },
-    "notes": "Synthetic example shipped with the skill. SHAs are placeholders; run the validator without --git against this file. Redacted on purpose: repository name and remote are null, and the project description names the domain, not the company. A redacted proof cannot be reproduced by a recipient."
+    "notes": "Synthetic example shipped with the skill. SHAs are placeholders; run the validator without --git against this file. Redacted on purpose: repository name and remote are null, and the project description names the domain, not the company. A reader cannot re-derive a redacted proof."
   }
 }

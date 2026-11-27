@@ -382,8 +382,7 @@ export function buildAdversarialFixture(out) {
   });
 
   // a2: committed detached from "main", then pointed at by refs/pull/1/head
-  // only — reachable from no branch. Exercises "a head on refs/pull/*" (Not
-  // reproducible: verify never fetches a SHA, only branches/tags) and the
+  // only — reachable from no branch. Exercises "a head on refs/pull/*" and the
   // --check-remote warning ("head_sha is on no refs/remotes/* ref").
   git(out, ["checkout", "-q", "--detach"]);
   shas.a2 = commit(out, {
@@ -430,9 +429,7 @@ export function buildAdversarialFixture(out) {
   return shas;
 }
 
-// --- a fourth fixture: one author for the whole history (the "solo
-// repository" signal — unauthenticated because the repository owner alone
-// controls it — needs a repo where that signal is actually true).
+// --- a fourth fixture: one author for the whole history.
 
 const SOLO_AUTHOR = { name: "Solo Author", email: "solo@example.dev" };
 const SOLO_README_V1 = ["# solo project", ""].join("\n");

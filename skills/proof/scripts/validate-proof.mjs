@@ -4,15 +4,15 @@
 //
 // Usage: node validate-proof.mjs <proof.json> [--git] [--rendered <dir>] [--repo <path>]
 //
-//   (no flags)        schema + semantic checks: the candidate's self-check before sending.
-//                     Passing it proves nothing to a recipient, who re-derives the proof
-//                     with verify-proof.mjs and their own copy of the skill.
+//   (no flags)        schema + semantic checks that need no repository.
 //   --git             every commit, path, and pull-request reference is resolved against
 //                     the repository at repository.head_sha, the summary is re-derived from
 //                     git, and every narrative string is swept for other contributors.
 //   --rendered <dir>  <dir>/proof.md and <dir>/proof.html must be byte-identical to a fresh
 //                     render of this document.
 //   --repo <path>     the repository to check against (default: the current directory).
+//                     A reader checks a proof they received by pointing this at their
+//                     own clone.
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { loadSchema, checkSchema } from "./lib/schema-check.mjs";
@@ -62,7 +62,8 @@ if (structural.length > 0) {
 // Phases 2-3: semantics, and (with --git) the repository at repository.head_sha.
 const { findings, stats } = await runChecks(doc, { repo, gitMode });
 const notes = findings.filter((f) => f.class === "info").map((f) => f.message);
-const errors = findings.filter((f) => f.class !== "info").map((f) => f.message);
+const warnings = findings.filter((f) => f.class === "warn").map((f) => f.message);
+const errors = findings.filter((f) => f.class !== "info" && f.class !== "warn").map((f) => f.message);
 
 // Phase 4: the rendered reports must be exactly what the renderer produces.
 const r = doc.repository;
@@ -70,7 +71,7 @@ let renderedMatch = null;
 if (renderedDir) {
   const { renderMarkdown, renderHtml } = await import("./lib/render.mjs");
   // Read from the committed tree at head_sha, never the working tree: the proof
-  // describes that commit, and a bare clone (verify-proof.mjs's case) has no working tree.
+  // describes that commit, and a bare clone has no working tree.
   const logoSvg =
     r.project?.logo_path && !r.redacted ? readLogoSvg(repo, r.head_sha, r.project.logo_path) : null;
   const expected = { "proof.md": renderMarkdown(doc), "proof.html": renderHtml(doc, { logoSvg }) };
@@ -89,6 +90,7 @@ if (renderedDir) {
 }
 
 for (const n of notes) console.error(`note: ${n}`);
+for (const w of warnings) console.error(`warn: ${w}`);
 if (errors.length > 0) {
   console.error(`FAIL: ${errors.length} problem(s)`);
   for (const e of errors) console.error(`  - ${e}`);

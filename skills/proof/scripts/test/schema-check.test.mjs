@@ -1,17 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { checkSchema, loadSchema, currentVersion, acceptedVersion } from "../lib/schema-check.mjs";
 
 const schema = loadSchema();
 const exampleUrl = new URL("../../fixtures/proof.example.json", import.meta.url);
-const exampleBytes = readFileSync(exampleUrl);
-const example = JSON.parse(exampleBytes);
-const verificationSchema = loadSchema("verification");
-const verificationExample = JSON.parse(
-  readFileSync(new URL("../../fixtures/verification.example.json", import.meta.url), "utf8"),
-);
+const example = JSON.parse(readFileSync(exampleUrl, "utf8"));
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -37,14 +31,6 @@ test("acceptedVersion accepts only 0.3.x", () => {
   assert.equal(accepted.test("0.2.0"), false);
   assert.equal(accepted.test("0.1.2"), false);
   assert.equal(accepted.test("1.0.0"), false);
-});
-
-test("the verification example is valid and bound to the exact bytes of the proof example", () => {
-  assert.deepEqual(checkSchema(verificationSchema, verificationExample), []);
-  const sha = createHash("sha256").update(exampleBytes).digest("hex");
-  assert.equal(verificationExample.proof_sha256, sha, "editing proof.example.json requires re-binding verification.example.json");
-  assert.deepEqual(verificationExample.claims.map((c) => c.id), example.claims.map((c) => c.id));
-  assert.deepEqual(verificationExample.evidence.map((e) => e.id), example.evidence.map((e) => e.id));
 });
 
 test("identities must be exact ASCII emails: substrings, handles, and look-alikes are rejected", () => {

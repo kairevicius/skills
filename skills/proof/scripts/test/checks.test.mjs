@@ -210,24 +210,16 @@ test("facts_drift: a wrong repository.first_authored_commit does not re-derive",
   assert.match(f.message, /first_authored_commit/);
 });
 
-test("ownership facts are attached to a file-type evidence item", async () => {
-  const { evidence } = await runChecks(gitBase, { repo: fixture, gitMode: true });
-  const e1 = evidence.find((x) => x.id === "e1");
-  assert.ok(e1.ownership, "expected ownership facts on e1");
-  assert.equal(e1.ownership.total_commits > 0, true);
-  assert.equal(e1.ownership.blame_share, 1);
-});
-
 test("ownership_unbacked/not_checkable_from_git match whole words only, not substrings", async () => {
   // "console" contains "sole", "commonly" contains "only", "compiled" contains "led" —
   // none of these are the exclusivity/not-checkable word they happen to embed.
   const doc = clone(gitBase);
   doc.claims[0].claim = "Wrote a console logger and compiled the output commonly used in tests.";
-  const { claims } = await runChecks(doc, { repo: fixture, gitMode: true });
-  assert.deepEqual(claims.find((c) => c.id === "c1").flags, []);
+  const { findings } = await runChecks(doc, { repo: fixture, gitMode: true });
+  assert.deepEqual(findings.filter((f) => f.class === "warn"), []);
 });
 
-test("ownership_unbacked fires on a real whole-word exclusivity claim with low ownership share", async () => {
+test("ownership_unbacked warns on a real whole-word exclusivity claim with low ownership share", async () => {
   // A path the fixture's other contributor touched and the subject never did (same
   // discovery approach validator.test.mjs uses for its own "never touched" fixture path).
   const otherFile = execFileSync("git", ["-C", fixture, "log", "--format=", "--name-only", "--author=other@example.com"], { encoding: "utf8" })
@@ -239,22 +231,29 @@ test("ownership_unbacked fires on a real whole-word exclusivity claim with low o
   doc.evidence[0] = { id: "e1", type: "file", ref: otherFile, description: "A file the other contributor wrote." };
   doc.claims[0].claim = "Solely architected this module from scratch.";
   doc.claims[0].evidence_refs = ["e1"];
-  const { claims, evidence } = await runChecks(doc, { repo: fixture, gitMode: true });
-  const e1 = evidence.find((x) => x.id === "e1");
-  // The subject never touched this path, so it also fails path_not_touched — expected and
-  // orthogonal to the flag under test, which still runs off the ownership facts pathFacts
-  // computed regardless.
-  assert.equal(e1.ownership.subject_commits, 0);
-  const flags = claims.find((c) => c.id === "c1").flags;
-  assert.ok(flags.some((f) => f.code === "ownership_unbacked"), "expected ownership_unbacked");
+  // The subject never touched this path, so it also fails path_not_touched. That is
+  // expected, and the warning still runs off the ownership facts.
+  const { findings } = await runChecks(doc, { repo: fixture, gitMode: true });
+  const warning = findings.find((f) => f.code === "ownership_unbacked");
+  assert.ok(warning, "expected ownership_unbacked");
+  assert.equal(warning.class, "warn");
+  assert.match(warning.message, /0% share/);
 });
 
-test("not_checkable_from_git fires on a whole-word not-checkable claim", async () => {
+test("ownership_unbacked stays quiet when the subject owns the cited file", async () => {
+  const doc = clone(gitBase);
+  doc.claims[0].claim = "Solely architected this module from scratch.";
+  const { findings } = await runChecks(doc, { repo: fixture, gitMode: true });
+  assert.equal(findings.some((f) => f.code === "ownership_unbacked"), false);
+});
+
+test("not_checkable_from_git warns on a whole-word not-checkable claim", async () => {
   const doc = clone(gitBase);
   doc.claims[0].claim = "Managed the widget module's roadmap.";
-  const { claims } = await runChecks(doc, { repo: fixture, gitMode: true });
-  const flags = claims.find((c) => c.id === "c1").flags;
-  assert.ok(flags.some((f) => f.code === "not_checkable_from_git"));
+  const { findings } = await runChecks(doc, { repo: fixture, gitMode: true });
+  const warning = findings.find((f) => f.code === "not_checkable_from_git");
+  assert.ok(warning);
+  assert.equal(warning.class, "warn");
 });
 
 test("redacted_account: a redacted proof may not name the forge account", async () => {
