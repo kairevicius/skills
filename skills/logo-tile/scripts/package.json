@@ -1,0 +1,17 @@
+{
+  "name": "logo-tile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Classify a logo file into one of five bake verdicts and bake it into a square tile.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "sharp": "^0.35.5"
+  }
+}

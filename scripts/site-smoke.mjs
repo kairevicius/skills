@@ -37,6 +37,8 @@ try {
             ['optical-balance', 'optical-balance/', 'Optical balance'],
             ['write-up', 'optical-balance/write-up.html', 'The box is not the ink'],
             ['demo', 'optical-balance/demo.html', 'Optical align'],
+            ['logo-tile', 'logo-tile/', 'Logo tile · One tile for every logo'],
+            ['logo-tile-write-up', 'logo-tile/write-up.html', 'Bake the logo once'],
             ['proof', 'proof/', 'Proof · Claims a reader can check'],
             ['character-sheet', 'character-sheet/', 'Character sheet · One person, thirteen views'],
         ]) {

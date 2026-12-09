@@ -7,6 +7,7 @@ Agent skills that turn design decisions and git history into results you can che
 ## What they do
 
 - **Optical balance** estimates the visual center and perceived size of logos and icons, gives you a CSS offset, and checks the rendered result. Its heuristic does not prove human preference.
+- **Logo tile** bakes company logos into one even 256px tile and sets the shape, the edge and the initials fallback for the render. It centers plated marks with optical balance.
 - **Proof** turns one person's git history into a CV-style report whose claims cite commits and files. Anyone with the repository can re-derive its numbers.
 - **Character sheet** turns photos of a real person into 13 studio views with the same face, clothes and light. It is user-invoked and makes paid Gemini image calls.
 
@@ -63,6 +64,7 @@ Extraction starts the workflow. Follow the skill to write claims, validate, and 
 ## Reference
 
 - [optical-balance](./skills/optical-balance/SKILL.md) — measurement workflow, commands, and limits. [Site](https://kairevicius.github.io/skills/optical-balance/).
+- [logo-tile](./skills/logo-tile/SKILL.md) — verdicts, the bake, and the render rules for company logos. [Site](https://kairevicius.github.io/skills/logo-tile/).
 - [proof](./skills/proof/SKILL.md) — extraction, validation, rendering, and checking a received proof. [Site](https://kairevicius.github.io/skills/proof/).
 - [character-sheet](./skills/character-sheet/SKILL.md) — views, review checklist, and film cast export. [Site](https://kairevicius.github.io/skills/character-sheet/).
 
@@ -73,8 +75,10 @@ Read [AGENTS.md](AGENTS.md). Only `skills/<name>/` installs; websites and larger
 ```bash
 node scripts/check-repo.mjs
 (cd skills/optical-balance/scripts && npm ci && npm test)
+(cd skills/logo-tile/scripts && npm ci && npm test)
 (cd skills/proof/scripts && npm ci && npm test)
 node sites/optical-balance/build-docs.mjs
+node sites/logo-tile/build-docs.mjs
 node sites/build-docs.mjs
 node scripts/site-smoke.mjs
 ```

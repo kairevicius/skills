@@ -18,6 +18,7 @@ const home = sitePage(document('Skills · Measure and verify', 'Agent skills for
 <p>Each skill has one job, a repeatable workflow, and scripts that check its output.</p>
 <ul class="skill-list">
 <li><a href="optical-balance/"><strong>Optical balance <span aria-hidden="true">↗</span></strong><span>Center and size logos and icons by what the eye sees. Get the CSS offset and check the rendered result.</span></a></li>
+<li><a href="logo-tile/"><strong>Logo tile <span aria-hidden="true">↗</span></strong><span>Bake company logos once into one even tile. Set the shape, the edge and the initials fallback so a list looks like one set.</span></a></li>
 <li><a href="proof/"><strong>Proof <span aria-hidden="true">↗</span></strong><span>Turn one person's git history into claims backed by commits and files. Re-derive a received proof before trusting it.</span></a></li>
 <li><a href="character-sheet/"><strong>Character sheet <span aria-hidden="true">↗</span></strong><span>Turn photos of a real person into 13 studio views with the same face, clothes and light, ready for a film's cast.</span></a></li>
 </ul>
@@ -93,7 +94,8 @@ writeFileSync(new URL('./character-sheet/dist/index.html', import.meta.url), cha
 mkdirSync(new URL('../_site/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../_site/index.html', import.meta.url), home);
 cpSync(new URL('./optical-balance/dist/', import.meta.url), new URL('../_site/optical-balance/', import.meta.url), { recursive: true });
+cpSync(new URL('./logo-tile/dist/', import.meta.url), new URL('../_site/logo-tile/', import.meta.url), { recursive: true });
 cpSync(new URL('./proof/dist/', import.meta.url), new URL('../_site/proof/', import.meta.url), { recursive: true });
 cpSync(new URL('./character-sheet/dist/', import.meta.url), new URL('../_site/character-sheet/', import.meta.url), { recursive: true });
 cpSync(new URL('./character-sheet/examples/', import.meta.url), new URL('../_site/character-sheet/examples/', import.meta.url), { recursive: true });
-console.log('Site assembly PASS: home, optical-balance, write-up, demo, proof, character-sheet');
+console.log('Site assembly PASS: home, optical-balance, write-up, demo, logo-tile, proof, character-sheet');
