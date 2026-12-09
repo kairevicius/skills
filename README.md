@@ -9,6 +9,7 @@ Agent skills that turn design decisions and git history into results you can che
 - **Optical balance** estimates the visual center and perceived size of logos and icons, gives you a CSS offset, and checks the rendered result. Its heuristic does not prove human preference.
 - **Proof** turns one person's git history into a CV-style report whose claims cite commits and files. Anyone with the repository can re-derive its numbers.
 - **Character sheet** turns photos of a real person into 13 studio views with the same face, clothes and light. It is user-invoked and makes paid Gemini image calls.
+- **Soft CAD objects** models product objects in Blender and renders them in one locked look: pastel blue, one blue-gray outline, no shadows. It needs Blender 5.2.
 
 They work with any agent that reads skills, including Claude Code, Codex, Cursor, OpenCode, and Gemini CLI.
 
@@ -65,6 +66,7 @@ Extraction starts the workflow. Follow the skill to write claims, validate, and 
 - [optical-balance](./skills/optical-balance/SKILL.md) — measurement workflow, commands, and limits. [Site](https://kairevicius.github.io/skills/optical-balance/).
 - [proof](./skills/proof/SKILL.md) — extraction, validation, rendering, and checking a received proof. [Site](https://kairevicius.github.io/skills/proof/).
 - [character-sheet](./skills/character-sheet/SKILL.md) — views, review checklist, and film cast export. [Site](https://kairevicius.github.io/skills/character-sheet/).
+- [soft-cad-objects](./skills/soft-cad-objects/SKILL.md) — the locked look, the modeling kit, and 15 worked objects. [Site](https://kairevicius.github.io/skills/soft-cad-objects/).
 
 ## Develop
 

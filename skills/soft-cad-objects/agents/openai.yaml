@@ -1,0 +1,3 @@
+interface:
+  display_name: "Soft CAD objects"
+  short_description: "Model product objects in Blender and render them in one soft CAD look"
