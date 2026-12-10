@@ -41,6 +41,7 @@ try {
             ['logo-tile-write-up', 'logo-tile/write-up.html', 'Bake the logo once'],
             ['proof', 'proof/', 'Proof · Claims a reader can check'],
             ['character-sheet', 'character-sheet/', 'Character sheet · One person, thirteen views'],
+            ['soft-cad-objects', 'soft-cad-objects/', 'Soft CAD objects · One look for every object'],
         ]) {
             const response = await page.goto(base + path, { waitUntil: 'networkidle' });
             assert.equal(response.status(), 200);

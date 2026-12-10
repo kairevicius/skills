@@ -21,6 +21,7 @@ const home = sitePage(document('Skills · Measure and verify', 'Agent skills for
 <li><a href="logo-tile/"><strong>Logo tile <span aria-hidden="true">↗</span></strong><span>Bake company logos once into one even tile. Set the shape, the edge and the initials fallback so a list looks like one set.</span></a></li>
 <li><a href="proof/"><strong>Proof <span aria-hidden="true">↗</span></strong><span>Turn one person's git history into claims backed by commits and files. Re-derive a received proof before trusting it.</span></a></li>
 <li><a href="character-sheet/"><strong>Character sheet <span aria-hidden="true">↗</span></strong><span>Turn photos of a real person into 13 studio views with the same face, clothes and light, ready for a film's cast.</span></a></li>
+<li><a href="soft-cad-objects/"><strong>Soft CAD objects <span aria-hidden="true">↗</span></strong><span>Model product objects in Blender and render every one in the same soft blue look, with one outline and no shadows.</span></a></li>
 </ul>
 <h2 id="install">Install</h2>
 <p>Use the skills CLI. It asks which skills and agents to install for.</p>
@@ -86,11 +87,34 @@ const characterSheet = sitePage(document('Character sheet · One person, thirtee
 <footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
 `), 'character-sheet');
 
+const softCad = sitePage(document('Soft CAD objects · One look for every object', 'Model product objects in Blender and render them in one locked soft CAD look.', `
+<h1>Soft CAD objects <span class="subtitle">· an agent skill</span></h1>
+<p>Model a product object and render it in <em>the same look as every other one</em>.</p>
+<p class="meta"><span>Blender 5.2</span><a href="#install">Install ↓</a><a href="https://github.com/kairevicius/skills/tree/main/skills/soft-cad-objects">Skill source ↗</a></p>
+<h2>What it does</h2>
+<p>The agent plans the object as an industrial designer would: parts, proportions, split lines, real buttons and dials. It writes only the object. A kit builds the parts, and one script renders them.</p>
+<p>The look is locked: pastel blue lit without lamps, one blue-gray outline, a flat light background and no shadows. A new object matches the set without tuning.</p>
+<h2>Nine objects</h2>
+<p>A radio, a coffee grinder, a handheld console, a desk fan, an alarm clock, a turntable, a walkie-talkie, a projector and an air purifier, from <code>scripts/gallery.py</code>.</p>
+<p><a href="examples/objects-sheet.webp"><img src="examples/objects-sheet.webp" alt="Nine product objects rendered in pastel blue with a thin blue-gray outline, in a three by three grid" width="2400" height="2400" style="width:100%;height:auto"></a></p>
+<h2 id="install">Install</h2>
+<pre><code>${installCommand('one-skill', 'soft-cad-objects')}</code></pre>
+<p>The skill needs Blender 5.2. Set <code>SKILL_ROOT</code> to the installed folder and <code>BLENDER</code> to the Blender executable.</p>
+<pre><code>"$BLENDER" -b --python "$SKILL_ROOT/scripts/softcad.py" -- out "$SKILL_ROOT/scripts/gallery.py"</code></pre>
+<p>Then ask your agent for an object in the soft CAD style. Follow <a href="https://github.com/kairevicius/skills/blob/main/skills/soft-cad-objects/SKILL.md">SKILL.md</a>.</p>
+<h2>Limits</h2>
+<p>It renders stills of generic forms. It adds no text or logos, and it does not copy a real product's design.</p>
+<p>The kit is tested on Blender 5.2.2. Other versions may name shader sockets differently.</p>
+<footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
+`), 'soft-cad-objects');
+
 mkdirSync(new URL('./proof/dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./index.html', import.meta.url), home);
 writeFileSync(new URL('./proof/dist/index.html', import.meta.url), proof);
 mkdirSync(new URL('./character-sheet/dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./character-sheet/dist/index.html', import.meta.url), characterSheet);
+mkdirSync(new URL('./soft-cad-objects/dist/', import.meta.url), { recursive: true });
+writeFileSync(new URL('./soft-cad-objects/dist/index.html', import.meta.url), softCad);
 mkdirSync(new URL('../_site/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../_site/index.html', import.meta.url), home);
 cpSync(new URL('./optical-balance/dist/', import.meta.url), new URL('../_site/optical-balance/', import.meta.url), { recursive: true });
@@ -98,4 +122,6 @@ cpSync(new URL('./logo-tile/dist/', import.meta.url), new URL('../_site/logo-til
 cpSync(new URL('./proof/dist/', import.meta.url), new URL('../_site/proof/', import.meta.url), { recursive: true });
 cpSync(new URL('./character-sheet/dist/', import.meta.url), new URL('../_site/character-sheet/', import.meta.url), { recursive: true });
 cpSync(new URL('./character-sheet/examples/', import.meta.url), new URL('../_site/character-sheet/examples/', import.meta.url), { recursive: true });
-console.log('Site assembly PASS: home, optical-balance, write-up, demo, logo-tile, proof, character-sheet');
+cpSync(new URL('./soft-cad-objects/dist/', import.meta.url), new URL('../_site/soft-cad-objects/', import.meta.url), { recursive: true });
+cpSync(new URL('./soft-cad-objects/examples/', import.meta.url), new URL('../_site/soft-cad-objects/examples/', import.meta.url), { recursive: true });
+console.log('Site assembly PASS: home, optical-balance, write-up, demo, logo-tile, proof, character-sheet, soft-cad-objects');

@@ -14,6 +14,7 @@ export function navigation(page, prefix) {
         ['logo-tile-write-up', 'Logo tile write-up', 'logo-tile/write-up.html'],
         ['proof', 'Proof', 'proof/'],
         ['character-sheet', 'Character sheet', 'character-sheet/'],
+        ['soft-cad-objects', 'Soft CAD objects', 'soft-cad-objects/'],
     ];
     return `<nav class="site-nav" aria-label="Site">${links.map(([id, text, path]) => `<a href="${prefix}${path}"${id === page ? ' aria-current="page"' : ''}>${text}</a>`).join('')}</nav>`;
 }
