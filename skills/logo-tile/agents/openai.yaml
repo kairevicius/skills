@@ -1,0 +1,3 @@
+interface:
+  display_name: "Logo tile"
+  short_description: "Bake company logos into one even tile, with a shape and an edge"

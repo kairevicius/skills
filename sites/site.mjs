@@ -10,6 +10,8 @@ export function navigation(page, prefix) {
         ['optical-balance', 'Optical balance', 'optical-balance/'],
         ['write-up', 'Write-up', 'optical-balance/write-up.html'],
         ['demo', 'Demo', 'optical-balance/demo.html'],
+        ['logo-tile', 'Logo tile', 'logo-tile/'],
+        ['logo-tile-write-up', 'Logo tile write-up', 'logo-tile/write-up.html'],
         ['proof', 'Proof', 'proof/'],
         ['character-sheet', 'Character sheet', 'character-sheet/'],
         ['soft-cad-objects', 'Soft CAD objects', 'soft-cad-objects/'],

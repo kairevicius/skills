@@ -42,6 +42,11 @@ jobs:
         run: |
           npx playwright-core install --with-deps chromium
           npm run test:browser
+      - name: Test logo-tile
+        working-directory: skills/logo-tile/scripts
+        env:
+          OPTICAL_ROOT: ${{ github.workspace }}/skills/optical-balance
+        run: npm ci && npm test
       - name: Test proof
         working-directory: skills/proof/scripts
         run: npm ci && npm test
@@ -50,6 +55,7 @@ jobs:
       - name: Build the sites
         run: |
           node sites/optical-balance/build-docs.mjs
+          node sites/logo-tile/build-docs.mjs
           node sites/build-docs.mjs
       - name: Test the optical-balance site in Chromium
         run: node sites/optical-balance/browser-test.mjs
