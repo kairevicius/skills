@@ -2,8 +2,8 @@
  * Optical alignment core: measure where the eye sees an element's center and
  * how large it reads, then place or scale it from those numbers.
  *
- * Every function works on a raster. SVG input is rasterized first, so vector
- * artwork measures exactly like the PNG a browser would paint from it.
+ * Every function works on a raster. Browsers can round CSS sizes and paint SVG
+ * edges differently, so check the final layout separately.
  */
 import sharp from "sharp";
 import { readFile } from "node:fs/promises";
@@ -723,6 +723,44 @@ export async function renderTile(file, { size = 256, art = 0.76, plate = "#fffff
     return { png: tile, artwork: m, placed: { left, top }, result, plate: color, warnings };
 }
 
+// Independent rounding can leave the extremes on opposite sides of the goal.
+// Keep each fit anchor fixed. For the others, also try the adjacent file height
+// towards the goal, preserving the aspect ratio and the layout limits.
+async function refineRoundedStrip(scaled, goal, render, fits) {
+    const size = s => s.m.perceivedSize;
+    const choices = [];
+    for (const s of scaled) {
+        const options = [s];
+        const h = s.H + Math.sign(goal - size(s));
+        if (h > 0 && h !== s.H && s.r.correction < 1) {
+            try {
+                const next = await render(s.r, h / s.r.full.height);
+                if (fits(next)) options.push(next);
+            } catch (error) {
+                // A faint mark can disappear at the neighbouring size.
+                if (error.code !== "NO_INK") throw error;
+            }
+        }
+        choices.push(options.sort((a, b) => size(a) - size(b)));
+    }
+
+    // For each possible lower bound, choosing the smallest eligible size
+    // per file minimizes the upper bound. Keep the original on ties.
+    let best = scaled;
+    let spread = sizeSpread(best.map(size));
+    for (const low of new Set(choices.flat().map(size))) {
+        if (low > goal) continue;
+        const trial = choices.map(options => options.find(s => size(s) >= low));
+        if (trial.includes(undefined)) continue;
+        const candidate = sizeSpread(trial.map(size));
+        if (candidate < spread) {
+            spread = candidate;
+            best = trial;
+        }
+    }
+    return best;
+}
+
 /**
  * Lay logos out on shared baselines. `sizing: "height"` gives every logo the same
  * ink-box height (the geometric default); `sizing: "visual"` equalizes visual size,
@@ -744,8 +782,8 @@ export async function renderTile(file, { size = 256, art = 0.76, plate = "#fffff
  * contents relative to a narrower one.
  *
  * `scale` renders at that many device pixels per CSS pixel: a 1px rounding step is
- * about 4% of a 24px logo, so a size check at 1x cannot resolve the 3% gate. Every
- * returned size is in CSS pixels. `verify` holds the perceived size of each logo as
+ * about 4% of a 24px logo. The canvas uses device pixels. The CSS dimensions
+ * and `verify` use CSS pixels. `verify` holds the perceived size of each logo as
  * rendered, and their spread, which is the size gate.
  */
 export async function renderStrip(files, {
@@ -769,6 +807,8 @@ export async function renderStrip(files, {
     }));
     const rows = equalize(loaded, { height, maxWidth, strength: sizing === "visual" ? strength : 0, target, metric, grow });
     const perRow = Math.max(1, Math.min(columns, rows.length));
+    const equalized = sizing === "visual" && strength === 0.5 && metric === "contrast";
+    const fits = (s) => s.m.inkBox.width <= maxWidth && (grow || s.m.inkBox.height <= height);
 
     /** The whole file at k device pixels per source pixel, measured, with its visible ink cut out for drawing. */
     const render = async (r, k) => {
@@ -776,15 +816,15 @@ export async function renderStrip(files, {
         const filePng = await sharp(r.fullPng).resize(W, H, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
         const flattened = await sharp(filePng).flatten({ background: toHex(color) }).png().toBuffer();
         const fileRaw = await toRaw(flattened);
-        const m = measure(fileRaw, color);
+        const m = measureInk(fileRaw, color, r.file, () => r.warnings);
         const ink = await cropToInk(flattened, fileRaw, color);
         const cut = ink.crop ?? { left: 0, top: 0, width: W, height: H };
         return { r, k, W, H, m, png: ink.png, cut, w: cut.width, h: cut.height };
     };
-    const scaled = [];
+    let scaled = [];
     for (const r of rows) {
         let s = await render(r, r.scale);
-        for (let tries = 0; s.m.inkBox.width > maxWidth || (!grow && s.m.inkBox.height > height); tries++) {
+        for (let tries = 0; !fits(s); tries++) {
             if (tries === 24) throw new Error(`cannot fit ${r.file} into a ${css.height}px row at ${scale}x; raise --height, --max-width, or --scale`);
             const k = s.k * Math.min(maxWidth / s.m.inkBox.width, grow ? 1 : height / s.m.inkBox.height) * 0.99;
             s = await render(r, k);
@@ -818,10 +858,14 @@ export async function renderStrip(files, {
                     if (Math.abs(ratio - 1) < 0.004) continue;
                     const next = await render(s.r, s.k * ratio);
                     if (next.W === s.W && next.H === s.H) continue;
-                    if ((!grow && next.m.inkBox.height > height + 0.5) || next.m.inkBox.width > maxWidth) continue;
+                    if (!fits(next)) continue;
                     scaled[i] = next; moved = true;
                 }
                 if (!moved) break;
+            }
+
+            if (equalized && target === "fit" && sizeSpread(scaled.map(objective)) > GATES.sizeSpreadPct) {
+                scaled = await refineRoundedStrip(scaled, goal, render, fits);
             }
         }
     }
@@ -865,11 +909,22 @@ export async function renderStrip(files, {
         r.scale = s.k;
         const final = await sharp(png).extract({ left: r.placed.left, top: r.placed.top, width: s.w, height: s.h }).png().toBuffer();
         r.perceived = measure(await toRaw(final), color).perceivedSize / scale;
+        // A browser can snap a fractional <img> height to a whole CSS pixel.
+        // Keep the measured raster dimensions until the final transform. The
+        // exported PNG has a different origin because we cropped the file.
+        const center = centering === "visual" ? s.m.visual : s.m.box;
+        const positioned = (w, h, x, y) =>
+            `position:absolute;left:50%;top:50%;width:${w}px;height:${h}px;max-width:none;max-height:none;` +
+            `transform-origin:top left;transform:scale(${1 / scale}) translate(${-Math.round(x)}px,${-Math.round(y)}px)`;
         r.css = {
             // The whole file as the page sets it, the ink inside it, and the optical move of the file box.
             file: { width: s.W / scale, height: s.H / scale },
             ink: { width: s.m.inkBox.width / scale, height: s.m.inkBox.height / scale },
-            translate: { x: s.m.offset.x / scale, y: s.m.offset.y / scale },
+            translate: { x: (s.W / 2 - center.x) / scale, y: (s.H / 2 - center.y) / scale },
+            positioned: {
+                file: positioned(s.W, s.H, center.x, center.y),
+                crop: positioned(s.w, s.h, center.x - s.cut.left, center.y - s.cut.top),
+            },
         };
         const enlarged = s.W / r.full.width;
         if (r.format !== "svg" && enlarged > 1.05) {
@@ -880,7 +935,7 @@ export async function renderStrip(files, {
     return {
         png, rows, width, height: totalHeight, rowHeight: height + rowGap, baselines, bg: color, scale, css,
         // The gate is on perceived size, which only the default rule equalizes.
-        equalized: sizing === "visual" && strength === 0.5 && metric === "contrast",
+        equalized,
         verify: { perceived, spread: sizeSpread(perceived), reason: sizeSpread(perceived) > GATES.sizeSpreadPct ? "incompatible constraints or device-pixel rounding; increase resolution or relax limits" : null },
     };
 }

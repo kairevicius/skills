@@ -22,7 +22,8 @@
  * Use --fg '#hex' to resolve currentColor SVGs for the foreground colour.
  * A colour is a hex with its #, as in '#111', or a bare number, which is always a luminance
  * from 0 to 255. `--bg auto` reads an opaque file's own backdrop; only measure, check, and
- * equalize accept it. strip gates the size spread only at the default --strength and --metric.
+ * equalize accept it. strip checks size spread on the rendered PNG. For fixed cells,
+ * strip --json includes css.positioned.file and css.positioned.crop for the exported crop.
  */
 import { parseArgs } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -249,6 +250,7 @@ try {
             s.rows.forEach((r) => console.log(basename(r.file).padEnd(20) + `${r.css.file.width.toFixed(2)}x${r.css.file.height.toFixed(2)}${r.widthLimited ? "w" : ""}`.padStart(18)
                 + `${r.css.ink.width.toFixed(1)}x${r.css.ink.height.toFixed(1)}`.padStart(18) + `${sign(r.css.translate.x)}, ${sign(r.css.translate.y)}px`.padStart(20) + r.perceived.toFixed(2).padStart(11)));
             console.log("file css: the height to set on an <img> of the whole file. translate: the move of that box from flex centering to the visual center.");
+            console.log("Browsers can round fractional heights. For fixed cells with position:relative, use --json for css.positioned.file or css.positioned.crop (trimmed export). Verify the screenshot at the requested scale.");
             if (s.rows.some((r) => r.widthLimited)) console.log("w: --max-width set this logo's size, not the row height");
             console.log(`size spread      ${s.verify.spread.toFixed(2)}% measured on the flattened strip at ${s.scale}x  ${verdict(s.verify.spread, GATES.sizeSpreadPct)}`);
             if (!s.equalized) console.log("The gate is on perceived size. This row uses --sizing height or a non-default --strength or --metric, so it is not equalized to that size.");

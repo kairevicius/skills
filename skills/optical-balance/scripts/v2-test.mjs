@@ -264,6 +264,25 @@ test('strip honours --metric', async () => {
  assert.ok(Math.abs(alpha[0] - alpha[1]) <= 0.5, `equal alpha area keeps equal heights: ${alpha}`);
  assert.ok(contrast[1] - contrast[0] > 5, `the black disc shrinks to the grey disc's contrast size: ${contrast}`);
 });
+test('a small strip resolves competing rounding errors without moving the fit anchor', async () => {
+ const files = ['lightning', 'hexagon', 'chat', 'circle', 'shield'].map(name => join(ICONS, name + '-fill.svg'));
+ const strip = await renderStrip(files, { height: 18, scale: 2 });
+ assert.equal(strip.rows[0].css.ink.height, 18);
+ assert.ok(strip.rows.every(r => r.css.ink.height <= 18));
+ assert.ok(strip.verify.spread <= 3, JSON.stringify(strip.verify));
+});
+
+test('box centering keeps the whole file centered and accounts for padding in the PNG', async () => {
+ const padded = file('padded.svg', svg('<rect x="10" y="20" width="40" height="50"/>'));
+ const strip = await renderStrip([padded], { height: 24, scale: 2, centering: 'box' });
+ const { css, placed } = strip.rows[0];
+ assert.deepEqual(css.translate, { x: 0, y: 0 });
+ assert.match(css.positioned.file, /scale\(0\.5\)/);
+ const x = Math.round(placed.box.x - placed.left), y = Math.round(placed.box.y - placed.top);
+ assert.ok(css.positioned.crop.endsWith(`translate(${-x}px,${-y}px)`));
+ assert.notEqual(css.positioned.file, css.positioned.crop);
+});
+
 test('strip renders at 2x by default, and a row that is not equalized says so', () => {
  const r = cli('strip', ...SHAPES, '--out', join(tmp, 'default-scale.png'));
  assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /at 2x\)/); assert.match(r.stdout, /flattened strip at 2x/);
