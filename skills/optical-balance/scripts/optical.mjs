@@ -24,6 +24,8 @@
  * from 0 to 255. `--bg auto` reads an opaque file's own backdrop; only measure, check, and
  * equalize accept it. strip checks size spread on the rendered PNG. For fixed cells,
  * strip --json includes css.positioned.file and css.positioned.crop for the exported crop.
+ * For an open navigation chevron, add --chevron left|right to measure, place, or check.
+ * This shifts the target toward the tip. Use the same flag to check the screenshot.
  */
 import { parseArgs } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -49,7 +51,7 @@ const OPTIONS = {
     centering: { type: "string" }, sizing: { type: "string" }, metric: { type: "string" }, grow: { type: "boolean", default: false },
     blend: { type: "string" }, tolerance: { type: "string" }, zoom: { type: "string" }, circle: { type: "boolean", default: false },
     container: { type: "string" }, element: { type: "string" }, shape: { type: "string" }, offset: { type: "string" },
-    max: { type: "string" }, spread: { type: "boolean", default: false },
+    max: { type: "string" }, spread: { type: "boolean", default: false }, chevron: { type: "string" },
 };
 // A value that starts with a minus, as in `--offset -0.1,-3.4`, would read as an option.
 // Join it to its option, so negative offsets work without `=`.
@@ -86,6 +88,10 @@ const usage = () => fail(`usage: optical <measure|place|check|equalize|strip|til
 if (!command || files.length === 0) usage();
 
 if (!["measure", "place", "check", "equalize", "strip", "tile", "frame"].includes(command)) usage();
+if (o.chevron !== undefined) {
+    if (!["left", "right"].includes(o.chevron)) fail("--chevron must be left or right");
+    if (!["measure", "place", "check"].includes(command) || o.spread) fail("--chevron works with measure, place, or check without --spread");
+}
 if (["place", "tile", "frame"].includes(command) && files.length !== 1) fail(`${command} needs exactly one image`);
 for (const key of ["height", "max-width", "size", "scale", "zoom", "art"]) if (o[key] !== undefined && (!Number.isFinite(Number(o[key])) || Number(o[key]) <= 0)) fail(`--${key} must be positive and finite`);
 for (const key of ["gap", "max", "blend", "strength", "tolerance"]) if (o[key] !== undefined && (!Number.isFinite(Number(o[key])) || Number(o[key]) < 0)) fail(`--${key} must be nonnegative and finite`);
@@ -118,7 +124,7 @@ try {
     if (command === "measure") {
         const results = [];
         for (const file of files) {
-            const m = await measureFile(file, { fg: o.fg, bg: o.bg, trim: o.trim, blend: o.blend === undefined ? undefined : num(o.blend), tolerance: o.tolerance === undefined ? undefined : num(o.tolerance) });
+            const m = await measureFile(file, { fg: o.fg, bg: o.bg, trim: o.trim, blend: o.blend === undefined ? undefined : num(o.blend), tolerance: o.tolerance === undefined ? undefined : num(o.tolerance), chevron: o.chevron });
             warn(file, m.warnings);
             results.push(m);
             if (!o.json) console.log(formatMeasure(m, files.length > 1 ? `\n${basename(file)}` : ""));
@@ -134,7 +140,7 @@ try {
         const plate = o.plate ?? o.bg ?? "#ffffff";
         const p = await renderPlacement(files[0], {
             fg: o.fg, container: dims(o.container, "container"), element: dims(o.element, "element"), plate,
-            shape: o.shape ?? (o.circle ? "circle" : "rect"), offset, scale: num(o.scale, 4), blend: o.blend === undefined ? undefined : num(o.blend),
+            shape: o.shape ?? (o.circle ? "circle" : "rect"), offset, scale: num(o.scale, 4), blend: o.blend === undefined ? undefined : num(o.blend), chevron: o.chevron,
         });
         warn(files[0], p.warnings);
         if (o.out) {
@@ -143,13 +149,14 @@ try {
             await sharp({ create: { width: w * 2 + gap, height: h, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
                 .composite([{ input: p.before.png, left: 0, top: 0 }, { input: p.after.png, left: w + gap, top: 0 }]).png().toFile(o.out);
         }
-        const label = offset === "auto" ? "optical" : "given offset";
+        const label = offset === "auto" ? (o.chevron ? "chevron" : "optical") : "given offset";
         // A placement that already passes needs no offset: a sub-pixel value here is rounding, not a correction.
         const needed = !(offset === "auto" && p.before.pct <= GATES.offCenterPct);
         if (o.json) {
             console.log(JSON.stringify(plain({ ...p, before: { pct: p.before.pct, px: p.before.px }, after: { pct: p.after.pct, px: p.after.px }, needed, ...(needed ? { css: `transform: translate(${p.offset.x.toFixed(2)}%, ${p.offset.y.toFixed(2)}%);` } : {}) }), null, 2));
         } else {
             console.log(`element          ${p.element.width.toFixed(1)}x${p.element.height.toFixed(1)}px in a ${p.container.width}x${p.container.height}px container, plate ${plate}, rendered at ${p.scale}x`);
+            if (p.chevron) console.log(`chevron target   ${p.chevron.direction}, x shift ${sign(p.chevron.shiftX)}px from center. Ordinary error after placement: ${p.chevron.boxErrorPct.toFixed(2)}%.`);
             console.log(`geometric        off center ${p.before.pct.toFixed(2)}% (${p.before.px.toFixed(2)}px)  ${verdict(p.before.pct, GATES.offCenterPct)}`);
             console.log(`${label.padEnd(16)} off center ${p.after.pct.toFixed(2)}% (${p.after.px.toFixed(2)}px)  ${verdict(p.after.pct, GATES.offCenterPct)}`);
             console.log(`offset           x ${sign(p.offset.x)}% (${sign(p.offset.px.x)}px), y ${sign(p.offset.y)}% (${sign(p.offset.px.y)}px) of the element box`);
@@ -181,7 +188,7 @@ try {
         for (const file of files) {
             let m;
             try {
-                m = await measureFile(file, { fg: o.fg, bg: o.bg });
+                m = await measureFile(file, { fg: o.fg, bg: o.bg, chevron: o.chevron });
             } catch (error) {
                 // With no ink against the background there is nothing to verify, so this file
                 // cannot pass. Report it and go on to the next one.
@@ -195,8 +202,9 @@ try {
             warn(file, m.warnings);
             const off = offCenter(m), ok = off.pct <= max;
             failed ||= !ok;
-            out.push({ file, pct: round(off.pct), px: round(off.px), max, pass: ok, measurable: true, residual: { x: round(m.offset.x), y: round(m.offset.y) } });
+            out.push({ file, pct: round(off.pct), px: round(off.px), max, pass: ok, measurable: true, residual: { x: round(m.offset.x), y: round(m.offset.y) }, ...(m.chevron && { chevron: plain(m.chevron) }) });
             if (o.json) continue;
+            if (m.chevron) console.log(`chevron target   ${m.chevron.direction}, x shift ${sign(m.chevron.shiftX)}px from center. Ordinary error: ${m.chevron.boxErrorPct.toFixed(2)}%.`);
             console.log(`${basename(file).padEnd(24)} off center ${off.pct.toFixed(2)}% (${off.px.toFixed(2)}px)  ${verdict(off.pct, max)}${ok ? "" : `  residual to correct: x ${sign(m.offset.x, 1)}px, y ${sign(m.offset.y, 1)}px`}`);
         }
         if (o.json) console.log(JSON.stringify(out, null, 2));

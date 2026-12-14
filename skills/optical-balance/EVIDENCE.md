@@ -2,6 +2,34 @@
 
 Each result in this file comes with the command that reproduces it. Run the commands from the skill folder, after `npm ci` in `scripts/`. The logo examples use files from the repository's `sites/optical-balance/sources`, so clone the repository to rerun them. The worked examples, the calibration, and the validation were rerun in November 2026 with sharp 0.35.5. The colour review at the end names the figures that cannot be rerun here. If a rerun gives a different output, the rerun is correct, and this file needs an update.
 
+## Open navigation chevrons
+
+Run from the skill folder with Chromium available. Set `OPTICAL_CHROMIUM` to an installed executable if needed.
+
+```bash
+export OPTICAL_PROOF_DIR="$(mktemp -d)"
+(cd scripts && npm run test:browser)
+node scripts/optical.mjs place "$OPTICAL_PROOF_DIR/chevron-right.svg" --container 44 --element 24 --plate '#183749' --scale 2 --chevron right --out "$OPTICAL_PROOF_DIR/pair.png"
+```
+
+In the reviewed 24px example, the 2.4-unit stroke spans 16 CSS pixels vertically after rasterization at 2×.
+The directional target adds 1px to the right. The total horizontal translation is about 1.65px.
+Mirror the target for a left-pointing tip. Choose the tip direction in the rendered layout.
+
+The browser test uses both directions and round caps and joins. Stroke widths are SVG units in a 24-unit viewBox.
+It tests widths 1, 1.5, 2, 2.4, 3 and 4 at 16, 20, 24, 32 and 48 CSS pixels.
+Each screenshot row changes stroke width. Each size shows the left pair followed by the right pair, ordinary placement first.
+
+| Chromium scale | Within 1% of the directional target | Worst target error |
+|---|---:|---:|
+| 1× | 54/60 | 1.30% |
+| 2× | 60/60 | 0.59% |
+| 4× | 60/60 | 0.16% |
+
+Inspect `chevrons.json` and `chevrons-2x.png` in the output folder. The 1× results are diagnostic because a single pixel can exceed the tolerance.
+The browser test checks mirrored translations and movement toward the tip at 2× and 4×.
+These results measure agreement with the chosen target. They cannot establish a preferred shift for every viewer or glyph.
+
 ## Worked example: the Amazon wordmark on a tile
 
 ```

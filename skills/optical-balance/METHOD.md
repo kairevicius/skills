@@ -63,6 +63,26 @@ For a triangle, the two errors are almost equal, so the midpoint is the answer. 
 1. If the faint-ink share is above 1/3, or no pixel has weight, the mass is the alpha centroid.
 2. If no ink is measurable, measurement fails clearly.
 
+## Open navigation chevrons
+
+The explicit `chevron` option changes the horizontal placement target. It leaves the visual center, vertical target, and size calculation unchanged.
+Use it only for a single open left or right chevron. The script does not infer a direction from filenames or pixels.
+
+```
+shiftX = direction × extentBox.height / 16        right +1, left −1
+offset.x = box.x + shiftX − visual.x
+offset.y = box.y − visual.y
+```
+
+The reference adjustment was one CSS pixel toward the tip for a measured extent height of 16 CSS pixels.
+This proportion follows the visible stroke as it scales. File padding and button size do not set the shift.
+The multiplier is a design preference from the reviewed example. The [stroke tests](EVIDENCE.md#open-navigation-chevrons) check implementation and rendering.
+
+`place` measures the flattened, box-centered render, accounts for whole-pixel placement, and clamps the move to available room.
+It measures the final render again. Both `place` and `check` use the existing tolerance against the selected target.
+`chevron.boxErrorPct` retains the ordinary distance to the box center on that same image.
+`chevron.shiftX` uses CSS pixels in `place` and image pixels in `measure` and `check`.
+
 ## The perceived size
 
 ```

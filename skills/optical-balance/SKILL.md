@@ -50,10 +50,11 @@ Use each printed word with this meaning only. Formulas live in [METHOD.md](METHO
 - **extent center**: the center of the ink box.
 - **mass centroid**: the contrast-weighted mean of the ink.
 - **visual center**: halfway between the extent center and the mass centroid.
-- **offset**: the move that puts the visual center on the container center. Positive y moves down.
+- **target**: the container center by default. An open navigation chevron can use a target shifted toward its tip.
+- **offset**: the move that puts the visual center on the target. Positive y moves down.
 - **visual size**: how large the ink looks from its contrast-weighted area.
 - **perceived size**: the geometric mean of visual size and ink-box height.
-- **off center**: visual-center distance as a percentage of the container's shorter side.
+- **off center**: distance from the visual center to the target as a percentage of the container's shorter side.
 - **size spread**: (largest − smallest perceived size) ÷ smallest perceived size, for a set.
 
 ## Workflow
@@ -71,6 +72,7 @@ Collect the inputs, then walk **Decision points**. Skip an element that needs no
 | case | command | read |
 |---|---|---|
 | an element in a container (CSS, a design file) | `node "$SKILL_ROOT/scripts/optical.mjs" place <file> --container 40 --element 20 --plate <#hex> [--shape circle] --out pair.png` | `css`, the two `off center` lines, and `inside backdrop` for an opaque file |
+| a single open navigation chevron | add `--chevron right` for a right-pointing tip or `--chevron left` for a left-pointing tip | `chevron target`, ordinary error, and the complete `css` translation |
 | an offset you already use | add `--offset <x%>,<y%>` to `place`, for example `--offset -0.12,-3.41` | the `given offset` line |
 | one element, numbers only | `node "$SKILL_ROOT/scripts/optical.mjs" measure <file> --bg <#hex>` | `offset to apply` and `css` |
 | a logo row or wall | `node "$SKILL_ROOT/scripts/optical.mjs" strip <files...> --out strip.png --height <px> [--max-width <px>] --scale 2` | the table and `size spread` |
@@ -113,6 +115,9 @@ Use `overflow: clip` on the cell to contain the unscaled box. Check that the ink
 
 `place` and `strip` verify their own render. For a real screenshot, crop the container and run `node "$SKILL_ROOT/scripts/optical.mjs" check <crop.png> --bg <#hex>`. The command exits with code 1 when the gate fails.
 
+For chevrons, pass the same `--chevron` direction to `check`. Compare both directions at actual size with the ordinary placement.
+Report the target error and the ordinary error. Keep the button and focus ring fixed.
+
 For a row, capture all cells at the target device pixel ratio. Crop each cell without resizing.
 Run `node "$SKILL_ROOT/scripts/optical.mjs" check --spread <cell-pngs...> --bg <#hex>`.
 If SVG rendering misses the gate, try the trimmed PNG styles and verify again. Report any remaining spread.
@@ -128,10 +133,13 @@ Walk this tree. Do not skip a step.
 1. **Does the layout center the element box?** Compare `getBoundingClientRect()` centers of the element and the container.
    - **No.** This is a layout bug (baseline gap, shrunk flex item, wrong box size). Fix the layout. Stop.
    - **Yes.** Go to 2.
-2. **What should stay centered?** For an icon with a temporary badge or status dot, measure the base icon with the overlay hidden. Preserve the layout.
-   - Reuse the base icon's offset across states. Anchor the overlay separately.
-   - Toggle the overlay and verify the icon stays in place. Report the icon's error separately from any combined measurement.
-   - If you only have a flattened image, measure the unbadged variant when available. A combined score cannot verify the base icon.
+2. **What should stay centered?** Select the target before deciding whether the element needs a correction.
+   - **Open navigation chevron.** Use `--chevron left` or `--chevron right` with `place` or `measure`. Choose the visible tip direction after mirroring.
+     Use the returned CSS once. The offset already includes the shift. Keep ordinary centering for solid triangles, shaft arrows, and other stroke icons.
+   - **Temporary badge or status dot.** Measure the base icon with the overlay hidden. Preserve the layout.
+     Reuse the base icon's offset across states. Anchor the overlay separately.
+     Toggle the overlay and verify the icon stays in place. Report the icon's error separately from any combined measurement.
+     If you only have a flattened image, measure the unbadged variant when available. A combined score cannot verify the base icon.
 3. **Is geometric centering already within the gate?** `place` prints `none needed: geometric centering is already within the gate. Leave the layout as it is.`
    - **Yes.** Leave it. Report the numbers. If the user still sees a problem, recheck step 1.
    - **No.** Go to 4.
@@ -189,6 +197,7 @@ Use the captured background and foreground for `--bg` and `--fg` when measuring 
 
 ## Known limits
 
+- **Chevron preference.** The extra shift comes from a visual review of a rounded outline. See [the stroke tests](EVIDENCE.md#open-navigation-chevrons) for the tested sizes and limitations.
 - **Alpha-only weights** under-correct a two-tone mark, because they count faint ink at full weight. Keep the default weights.
 - **Equal ink area** (`--strength 1`) shrinks wide wordmarks until they look smaller than a compact solid mark. Keep the default power of 0.5. The size gate reads perceived size, so `strip` with another `--strength` or `--metric` fails it and says why.
 - **Saturated color.** OKLab chroma contributes to luma + OKLab chroma contrast. The normalisation remains a heuristic; confirm strongly coloured marks in context.
