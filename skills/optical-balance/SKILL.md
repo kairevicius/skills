@@ -50,10 +50,11 @@ Use each printed word with this meaning only. Formulas live in [METHOD.md](METHO
 - **extent center**: the center of the ink box.
 - **mass centroid**: the contrast-weighted mean of the ink.
 - **visual center**: halfway between the extent center and the mass centroid.
-- **offset**: the move that puts the visual center on the container center. Positive y moves down.
+- **target**: the container center by default. An open navigation chevron can use a target shifted toward its tip.
+- **offset**: the move that puts the visual center on the target. Positive y moves down.
 - **visual size**: how large the ink looks from its contrast-weighted area.
 - **perceived size**: the geometric mean of visual size and ink-box height.
-- **off center**: visual-center distance as a percentage of the container's shorter side.
+- **off center**: distance from the visual center to the target as a percentage of the container's shorter side.
 - **size spread**: (largest − smallest perceived size) ÷ smallest perceived size, for a set.
 
 ## Workflow
@@ -71,6 +72,7 @@ Collect the inputs, then walk **Decision points**. Skip an element that needs no
 | case | command | read |
 |---|---|---|
 | an element in a container (CSS, a design file) | `node "$SKILL_ROOT/scripts/optical.mjs" place <file> --container 40 --element 20 --plate <#hex> [--shape circle] --out pair.png` | `css`, the two `off center` lines, and `inside backdrop` for an opaque file |
+| a single open navigation chevron | add `--chevron right` for a right-pointing tip or `--chevron left` for a left-pointing tip | `chevron target`, ordinary error, and the complete `css` translation |
 | an offset you already use | add `--offset <x%>,<y%>` to `place`, for example `--offset -0.12,-3.41` | the `given offset` line |
 | one element, numbers only | `node "$SKILL_ROOT/scripts/optical.mjs" measure <file> --bg <#hex>` | `offset to apply` and `css` |
 | a logo row or wall | `node "$SKILL_ROOT/scripts/optical.mjs" strip <files...> --out strip.png --height <px> [--max-width <px>] --scale 2` | the table and `size spread` |
@@ -92,18 +94,33 @@ Apply the value where the rule lives. Bake optical padding into the asset (`tile
 - a logo row: one height and one translate for each logo, from `strip`;
 - a design file: a px move at the measured size.
 
-**Logo row recipe.** Run `strip` at `--scale 2` unless the user gives another device pixel ratio. Never use 1x: rounding alone breaks the 3% gate. For each logo, set the `<img>` height to its `file css` height, and apply its `translate`. Each value is for the whole file as it is, padding included:
+**Logo row recipe.** Match `--scale` to the target device pixel ratio. Use the default when you do not know it.
+For a flexible row, set each whole file's height from `css.file.height` and apply `css.translate` in CSS pixels.
+Browsers can round fractional image dimensions. Check the rendered row.
 
 ```css
 .logos { display: flex; align-items: center; gap: 40px; }
 .logos img { width: auto; } /* then, per logo: height: 36.5px; transform: translate(0px, -1.25px); */
 ```
 
-A padded file can be taller than the row although its ink fits. To ship assets whose box is the ink, add `--export <dir>`; it writes one trimmed PNG per logo at the rendered size.
+For fixed cells, use the placement styles from `strip --json`. They preserve device-pixel dimensions until the final transform.
+Give each cell explicit dimensions, `position: relative`, and room for the translated ink. Align its center to the device pixel grid.
+Use `overflow: clip` on the cell to contain the unscaled box. Check that the ink stays visible.
+
+- Apply `logos[i].css.positioned.file` as the entire image style for the original file.
+- For a trimmed PNG from `--export <dir>`, use `logos[i].css.positioned.crop` instead. The crop includes the chosen background.
+- Both styles include centering. Do not apply a second translation.
 
 ### Phase 4: Verify
 
 `place` and `strip` verify their own render. For a real screenshot, crop the container and run `node "$SKILL_ROOT/scripts/optical.mjs" check <crop.png> --bg <#hex>`. The command exits with code 1 when the gate fails.
+
+For chevrons, pass the same `--chevron` direction to `check`. Compare both directions at actual size with the ordinary placement.
+Report the target error and the ordinary error. Keep the button and focus ring fixed.
+
+For a row, capture all cells at the target device pixel ratio. Crop each cell without resizing.
+Run `node "$SKILL_ROOT/scripts/optical.mjs" check --spread <cell-pngs...> --bg <#hex>`.
+If SVG rendering misses the gate, try the trimmed PNG styles and verify again. Report any remaining spread.
 
 ### Phase 5: Report
 
@@ -116,10 +133,17 @@ Walk this tree. Do not skip a step.
 1. **Does the layout center the element box?** Compare `getBoundingClientRect()` centers of the element and the container.
    - **No.** This is a layout bug (baseline gap, shrunk flex item, wrong box size). Fix the layout. Stop.
    - **Yes.** Go to 2.
-2. **Is geometric centering already within the gate?** `place` prints `none needed: geometric centering is already within the gate. Leave the layout as it is.`
+2. **What should stay centered?** Select the target before deciding whether the element needs a correction.
+   - **Open navigation chevron.** Use `--chevron left` or `--chevron right` with `place` or `measure`. Choose the visible tip direction after mirroring.
+     Use the returned CSS once. The offset already includes the shift. Keep ordinary centering for solid triangles, shaft arrows, and other stroke icons.
+   - **Temporary badge or status dot.** Measure the base icon with the overlay hidden. Preserve the layout.
+     Reuse the base icon's offset across states. Anchor the overlay separately.
+     Toggle the overlay and verify the icon stays in place. Report the icon's error separately from any combined measurement.
+     If you only have a flattened image, measure the unbadged variant when available. A combined score cannot verify the base icon.
+3. **Is geometric centering already within the gate?** `place` prints `none needed: geometric centering is already within the gate. Leave the layout as it is.`
    - **Yes.** Leave it. Report the numbers. If the user still sees a problem, recheck step 1.
-   - **No.** Go to 3.
-3. **What is it?**
+   - **No.** Go to 4.
+4. **What is it?**
    - **Own backdrop visible in the container** (a white or colored square on a plate of another color). This is a source problem, not a centering problem. Ask for a transparent file. Stop.
    - **Self-backgrounded** (a disc mark, an app icon on its own colored square, a full-bleed image). `place` measures the artwork inside the backdrop and prints `inside backdrop`. `measure --bg auto` does the same. Skip centering if that line passes. In a set, size it like any other logo.
    - **Photo.** Run `frame`. Inspect the crop before accepting it. The `framed` block prints the gate verdict. Use `--tolerance` from 0.1 to 0.2 on a grainy backdrop. Contrast cannot identify a subject. For a busy scene, run a face or subject detector first, then center the crop on its result.
@@ -167,12 +191,13 @@ Use the captured background and foreground for `--bg` and `--fg` when measuring 
 ## Verification gates
 
 - **Off center: 1% or less of the container's shorter side**, measured on a render at 2x or more. `place` renders at 4x. At 1x, whole-pixel rounding alone can move a 40px button by 0.6%.
-- **Size spread: 3% or less** for a set, measured on the flattened strip. `strip` renders the whole files at the printed heights and measures their final composited pixels. Run `strip` at `--scale 2` unless the user gives another device pixel ratio. Never use 1x: rounding alone breaks the 3% gate. At 1x a one-pixel step is about 4% of a 24px logo. Small raster sources can stay above 3% at any scale; use SVG or larger files.
-- **A real screenshot**, when the layout is live. Capture it at 4x, for example with headless Chrome `--force-device-scale-factor=4`. Crop the container and run `check`. Do not use a virtual-time-budget capture.
+- **Size spread: 3% or less** for a set. `strip` measures the flattened output. Use `--scale 2` unless the user gives another device pixel ratio. At 1x a one-pixel step is about 4% of a 24px logo. Even SVGs can miss the gate at small sizes.
+- **A real screenshot** when the layout is live. Capture rows at the target device pixel ratio and run `check --spread` on their cells. For single placements, capture at 4x and run `check` on the container. Do not use a virtual-time-budget capture.
 - **Code.** When the placement rule is code, add two regression tests. A two-tone fixture with faint ink at most 1/3 must put the mass centroid on the center. A fixture with faint ink above 1/3 must keep the alpha centroid.
 
 ## Known limits
 
+- **Chevron preference.** The extra shift comes from a visual review of a rounded outline. See [the stroke tests](EVIDENCE.md#open-navigation-chevrons) for the tested sizes and limitations.
 - **Alpha-only weights** under-correct a two-tone mark, because they count faint ink at full weight. Keep the default weights.
 - **Equal ink area** (`--strength 1`) shrinks wide wordmarks until they look smaller than a compact solid mark. Keep the default power of 0.5. The size gate reads perceived size, so `strip` with another `--strength` or `--metric` fails it and says why.
 - **Saturated color.** OKLab chroma contributes to luma + OKLab chroma contrast. The normalisation remains a heuristic; confirm strongly coloured marks in context.
@@ -184,5 +209,5 @@ Use the captured background and foreground for `--bg` and `--fg` when measuring 
 - `scripts/lib.mjs`: the measurement core (`measureFile`, `renderPlacement`, `equalize`, `renderTile`, `renderStrip`, `renderFrame`).
 - `scripts/test.mjs` and `scripts/v2-test.mjs`: the regression tests. Run `npm test` in `scripts/`.
 - `fixtures/icons`: MIT-licensed icons that the tests and the calibration use.
-- Maintainer: `npm run test:browser` in `scripts/` reproduces the live-page capture above.
+- Maintainer: `npm run test:browser` in `scripts/` checks placement and compares equal heights, positioned SVGs, and trimmed PNGs in Chromium.
 - The blind preference protocol is not loaded during measurement. In this repository it is `docs/optical-balance/KIT.md`.

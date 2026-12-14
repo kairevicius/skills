@@ -264,6 +264,25 @@ test('strip honours --metric', async () => {
  assert.ok(Math.abs(alpha[0] - alpha[1]) <= 0.5, `equal alpha area keeps equal heights: ${alpha}`);
  assert.ok(contrast[1] - contrast[0] > 5, `the black disc shrinks to the grey disc's contrast size: ${contrast}`);
 });
+test('a small strip resolves competing rounding errors without moving the fit anchor', async () => {
+ const files = ['lightning', 'hexagon', 'chat', 'circle', 'shield'].map(name => join(ICONS, name + '-fill.svg'));
+ const strip = await renderStrip(files, { height: 18, scale: 2 });
+ assert.equal(strip.rows[0].css.ink.height, 18);
+ assert.ok(strip.rows.every(r => r.css.ink.height <= 18));
+ assert.ok(strip.verify.spread <= 3, JSON.stringify(strip.verify));
+});
+
+test('box centering keeps the whole file centered and accounts for padding in the PNG', async () => {
+ const padded = file('padded.svg', svg('<rect x="10" y="20" width="40" height="50"/>'));
+ const strip = await renderStrip([padded], { height: 24, scale: 2, centering: 'box' });
+ const { css, placed } = strip.rows[0];
+ assert.deepEqual(css.translate, { x: 0, y: 0 });
+ assert.match(css.positioned.file, /scale\(0\.5\)/);
+ const x = Math.round(placed.box.x - placed.left), y = Math.round(placed.box.y - placed.top);
+ assert.ok(css.positioned.crop.endsWith(`translate(${-x}px,${-y}px)`));
+ assert.notEqual(css.positioned.file, css.positioned.crop);
+});
+
 test('strip renders at 2x by default, and a row that is not equalized says so', () => {
  const r = cli('strip', ...SHAPES, '--out', join(tmp, 'default-scale.png'));
  assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /at 2x\)/); assert.match(r.stdout, /flattened strip at 2x/);
@@ -321,6 +340,61 @@ test('place --json says whether an offset is needed', () => {
  const some = JSON.parse(cli('place', icon('triangle'), '--container', '96', '--element', '60', '--json').stdout);
  assert.equal(some.needed, true); assert.match(some.css, /^transform: translate\(/);
 });
+
+const chevron = file('next.svg', svg('<path d="M8 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>', 24, 24));
+
+test('the chevron preference scales with visible height and preserves the ordinary reading', async () => {
+ const raw = await toRaw(await sharp(chevron, { density: 288 }).png().toBuffer());
+ const padded = await toRaw(await sharp(chevron, { density: 288 }).extend({ left: 40, top: 16, right: 40, bottom: 16, background: '#fff' }).png().toBuffer());
+ const original = measure(raw, 255);
+ assert.equal(original.chevron, undefined);
+ for (const direction of ['left', 'right']) {
+  const m = measure(raw, 255, { chevron: direction });
+  const sign = direction === 'left' ? -1 : 1;
+  assert.deepEqual(m.visual, original.visual);
+  assert.equal(m.offset.y, original.offset.y);
+  assert.equal(m.offset.x, original.offset.x + sign * original.extentBox.height / 16);
+  assert.equal(m.chevron.boxErrorPct, offCenter(original).pct);
+  assert.equal(m.chevron.shiftX, measure(padded, 255, { chevron: direction }).chevron.shiftX);
+  assert.equal(m.perceivedSize, original.perceivedSize);
+ }
+ assert.throws(() => measure(raw, 255, { chevron: 'next' }), /left or right/);
+});
+
+test('chevron placement reproduces the reviewed shift and checks the rendered pixels against the selected target', async () => {
+ const opts = { container: 44, element: 24, scale: 2, fg: '#fff', plate: '#183749', chevron: 'right' };
+ const p = await renderPlacement(chevron, opts);
+ assert.ok(Math.abs(p.chevron.shiftX - 1) < 0.1);
+ assert.ok(Math.abs(p.offset.px.x - 1.65) < 0.1);
+ assert.ok(p.after.pct <= 1 && p.chevron.boxErrorPct > 1);
+ const capture = file('chevron.png', p.after.png);
+ const ordinary = cli('check', capture, '--bg', opts.plate, '--json');
+ const checked = cli('check', capture, '--bg', opts.plate, '--chevron', 'right', '--json');
+ assert.equal(ordinary.status, 1);
+ assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+ const [reading] = JSON.parse(checked.stdout);
+ assert.equal(reading.chevron.boxErrorPct, JSON.parse(ordinary.stdout)[0].pct);
+ assert.ok(Math.abs(reading.pct - p.after.pct) < 0.001);
+ assert.equal(cli('check', capture, '--bg', opts.plate, '--chevron', 'left').status, 1);
+ const blocked = await renderPlacement(chevron, { ...opts, container: 24 });
+ assert.equal(blocked.offset.px.x, 0);
+ assert.ok(blocked.after.pct > 1);
+});
+
+test('chevron CLI reports the total CSS move and rejects unsupported uses', () => {
+ const placed = cli('place', chevron, '--container', '44', '--element', '24', '--chevron', 'right', '--json');
+ assert.equal(placed.status, 0, placed.stdout + placed.stderr);
+ const p = JSON.parse(placed.stdout);
+ assert.ok(p.needed && p.offset.px.x > p.chevron.shiftX);
+ assert.ok(p.css.includes(p.offset.x.toFixed(2) + '%'));
+ assert.match(cli('measure', chevron, '--chevron', 'right').stdout, /chevron target.*ordinary error/);
+ for (const args of [['measure', '--chevron', 'up'], ['check', '--spread', '--chevron', 'left'], ['strip', '--chevron', 'right']]) {
+  const r = cli(...args, chevron);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--chevron/);
+ }
+});
+
 test('no script reads a file path off a URL object, which breaks on a space in the install path', async () => {
  const { readdirSync, readFileSync } = await import('node:fs');
  const here = fileURLToPath(new URL('./', import.meta.url));

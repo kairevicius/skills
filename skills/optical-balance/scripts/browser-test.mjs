@@ -1,13 +1,56 @@
 import { chromium } from 'playwright-core';
-import { renderPlacement, measureFile, offCenter } from './lib.mjs';
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import sharp from 'sharp';
+import { renderPlacement, measureFile, offCenter, sizeSpread, GATES } from './lib.mjs';
+import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { checkChevrons } from './chevron-browser.mjs';
 
 const root = new URL('../', import.meta.url);
+
+// Use the CLI output verbatim, including the cropped files' different origins.
+async function checkStrip(page, out) {
+    const dir = fileURLToPath(new URL('fixtures/icons/', root));
+    const files = (await readdir(dir)).filter(name => name.endsWith('.svg')).sort().map(name => join(dir, name));
+    const scale = await page.evaluate(() => devicePixelRatio);
+    const result = spawnSync(process.execPath, [
+        fileURLToPath(new URL('./optical.mjs', import.meta.url)), 'strip', ...files,
+        '--height', '24', '--scale', String(scale), '--out', join(out, 'strip.png'), '--export', out, '--json',
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const { logos, spread } = JSON.parse(result.stdout);
+    const scores = {};
+    for (const mode of ['before', 'file', 'crop']) {
+        const cells = await Promise.all(logos.map(async ({ file, css }) => {
+            const png = mode === 'crop';
+            const path = png ? join(out, basename(file, '.svg') + '@' + scale + 'x.png') : file;
+            const src = 'data:image/' + (png ? 'png' : 'svg+xml') + ';base64,' + (await readFile(path)).toString('base64');
+            const style = mode === 'before' ? 'height:24px' : css.positioned[mode];
+            return `<div><img src="${src}" style="${style}"></div>`;
+        }));
+        await page.setContent(`<!doctype html><style>
+            body { margin:0; display:grid; grid-template-columns:repeat(8, 60px); background:white }
+            div { position:relative; height:60px; display:grid; place-items:center; overflow:clip }
+        </style>${cells.join('')}`);
+        await page.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
+        const screenshot = await page.locator('body').screenshot({ path: join(out, 'strip-' + mode + '.png') });
+        const readings = await Promise.all(logos.map(async (_, i) => {
+            const side = 60 * scale;
+            const crop = { left: (i % 8) * side, top: Math.floor(i / 8) * side, width: side, height: side };
+            return measureFile(await sharp(screenshot).extract(crop).png().toBuffer(), { bg: '#fff' });
+        }));
+        scores[mode] = sizeSpread(readings.map(m => m.perceivedSize));
+        if (mode !== 'before') assert.ok(readings.every(m => offCenter(m).pct <= GATES.offCenterPct), mode);
+    }
+    assert.ok(scores.before > GATES.sizeSpreadPct, JSON.stringify(scores));
+    assert.ok(scores.file <= GATES.sizeSpreadPct, JSON.stringify(scores));
+    assert.ok(Math.abs(scores.crop - spread) < 0.001, JSON.stringify(scores));
+    return scores;
+}
+
 const fixture = fileURLToPath(new URL('fixtures/icons/triangle-fill.svg', root));
 const placement = await renderPlacement(fixture, { container: 96, element: 60, plate: '#fff', fg: '#111', scale: 2 });
 const icon = await readFile(fixture, 'utf8');
@@ -56,7 +99,9 @@ try {
     const textAfter = offCenter(await measureFile(join(out, 'text-after.png'), { bg: '#fff' }));
     assert.ok(textAfter.pct <= 1, JSON.stringify(textAfter));
     const values = await container.evaluate(el => ({ background: getComputedStyle(el).backgroundColor, foreground: getComputedStyle(el).color, dpr: devicePixelRatio }));
-    const report = { css, before, after, amazonAfter, textAfter, ...values };
+    const stripSpread = await checkStrip(page, out);
+    const chevrons = await checkChevrons(browser, out);
+    const report = { css, before, after, amazonAfter, textAfter, stripSpread, chevrons, ...values };
     await writeFile(join(out, 'browser-proof.json'), JSON.stringify(report, null, 2)+'\n');
     console.log('Browser PASS: '+JSON.stringify(report));
 } finally {

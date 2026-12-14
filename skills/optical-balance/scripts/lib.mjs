@@ -2,8 +2,8 @@
  * Optical alignment core: measure where the eye sees an element's center and
  * how large it reads, then place or scale it from those numbers.
  *
- * Every function works on a raster. SVG input is rasterized first, so vector
- * artwork measures exactly like the PNG a browser would paint from it.
+ * Every function works on a raster. Browsers can round CSS sizes and paint SVG
+ * edges differently, so check the final layout separately.
  */
 import sharp from "sharp";
 import { readFile } from "node:fs/promises";
@@ -331,7 +331,8 @@ export async function rasterizeSvg(svg, { scale = 1 } = {}) {
  * demonstrating what the guard prevents. `backgroundContrast` widens the band
  * of pixels treated as background; a photograph on a plain backdrop needs
  * 0.1 to 0.2, because a backdrop carries grain and gradient that a flat plate
- * does not.
+ * does not. For a known open chevron, `chevron` selects a directional
+ * target for placement without changing visual center or size.
  *
  * Visual size is sqrt of the contrast-weighted ink area, a length in px that
  * scales linearly with the element. Perceived size is the geometric mean of
@@ -339,7 +340,8 @@ export async function rasterizeSvg(svg, { scale = 1 } = {}) {
  * default equalize() rule holds constant across a set, so re-measuring
  * rendered elements and comparing perceived sizes verifies a strip.
  */
-export function measure(raw, bgLum, { blend = CENTER_BLEND, forceDiscount = false, backgroundContrast = BACKGROUND_CONTRAST } = {}) {
+export function measure(raw, bgLum, { blend = CENTER_BLEND, forceDiscount = false, backgroundContrast = BACKGROUND_CONTRAST, chevron } = {}) {
+    if (chevron !== undefined && !["left", "right"].includes(chevron)) throw new Error("chevron must be left or right");
     const { data, width, height } = raw;
     positive(width, "width"); positive(height, "height");
     if (!Number.isInteger(width) || !Number.isInteger(height)) throw new Error("raster dimensions must be integers");
@@ -398,6 +400,16 @@ export function measure(raw, bgLum, { blend = CENTER_BLEND, forceDiscount = fals
         ? { x: extentBox.left + extentBox.width / 2, y: extentBox.top + extentBox.height / 2 }
         : { ...box };
     const visual = { x: extent.x + blend * (mass.x - extent.x), y: extent.y + blend * (mass.y - extent.y) };
+    const offset = { x: box.x - visual.x, y: box.y - visual.y };
+    // The reviewed open chevron calls for one extra pixel toward the tip
+    // at 16px of visible height. Keep the ordinary center for comparison.
+    let preference;
+    if (chevron) {
+        const shiftX = (chevron === "right" ? 1 : -1) * extentBox.height / 16;
+        const boxErrorPct = Math.hypot(offset.x, offset.y) / Math.min(width, height) * 100;
+        preference = { direction: chevron, shiftX, boxErrorPct };
+        offset.x += shiftX;
+    }
     return {
         width,
         height,
@@ -421,8 +433,9 @@ export function measure(raw, bgLum, { blend = CENTER_BLEND, forceDiscount = fals
         sizes: { alpha: Math.sqrt(aw), contrast: Math.sqrt(cw), mass: Math.sqrt(w) },
         perceivedSize: Math.sqrt(Math.sqrt(cw) * inkBox.height),
         inkBox,
-        offset: { x: box.x - visual.x, y: box.y - visual.y },
-        offsetPct: { x: ((box.x - visual.x) / width) * 100, y: ((box.y - visual.y) / height) * 100 },
+        ...(preference && { chevron: preference }),
+        offset,
+        offsetPct: { x: (offset.x / width) * 100, y: (offset.y / height) * 100 },
     };
 }
 
@@ -444,18 +457,18 @@ function measureInk(raw, color, file, warnings, options) {
  * `warnings` for inputs that would otherwise give a quiet wrong answer, and
  * `full`, the file's size before any crop, so a caller can size the file as placed.
  */
-export async function measureFile(file, { bg = "255", trim = false, maxEdge, blend, tolerance, fg } = {}) {
+export async function measureFile(file, { bg = "255", trim = false, maxEdge, blend, tolerance, fg, chevron } = {}) {
     const loaded = await loadRaster(file, { maxEdge, fg });
     const { color, notes } = resolveBackground(bg, loaded.raw);
     const { png, raw } = trim ? await cropToInk(loaded.png, loaded.raw, color, tolerance) : loaded;
     const warnings = () => [...notes, ...inputWarnings(loaded.raw, color)];
-    const m = measureInk(raw, color, file, warnings, { blend, backgroundContrast: tolerance });
+    const m = measureInk(raw, color, file, warnings, { blend, backgroundContrast: tolerance, chevron });
     return { file, format: loaded.format, color, png, raw, full: { width: loaded.raw.width, height: loaded.raw.height }, ...m, warnings: warnings() };
 }
 
-/** Distance from the visual center to the box center, as px and as a percentage of the shorter side. */
+/** Distance from the visual center to the selected target (the box center by default). */
 export function offCenter(m) {
-    const px = Math.hypot(m.visual.x - m.box.x, m.visual.y - m.box.y);
+    const px = Math.hypot(m.box.x - m.visual.x + (m.chevron?.shiftX ?? 0), m.box.y - m.visual.y);
     return { px, pct: (px / Math.min(m.width, m.height)) * 100 };
 }
 
@@ -482,7 +495,7 @@ export const sizeSpread = (sizes) => {
  * measurement; a round container is masked before measurement and residual correction.
  */
 export async function renderPlacement(file, {
-    container = 96, element, plate = "#ffffff", shape = "rect", offset = "auto", scale = 4, passes = 6, blend, fg,
+    container = 96, element, plate = "#ffffff", shape = "rect", offset = "auto", scale = 4, passes = 6, blend, fg, chevron,
 } = {}) {
     const color = parseColor(plate);
     const [cw, ch] = typeof container === "number" ? [container, container] : container;
@@ -497,7 +510,7 @@ export async function renderPlacement(file, {
     const art = await sharp(loaded.png).resize(pw, ph, { fit: "fill", kernel: "lanczos3" }).ensureAlpha().png().toBuffer();
     const artRaw = await toRaw(art);
     const warnings = inputWarnings(artRaw, color);
-    measureInk(artRaw, color, file, () => warnings, { blend });
+    const artwork = measureInk(artRaw, color, file, () => warnings, { blend, chevron });
     // An opaque file always looks centered as a whole, so the gate on the container says
     // nothing about the artwork inside it. Measure that artwork against its own backdrop.
     const own = detectBackground(artRaw);
@@ -520,16 +533,21 @@ export async function renderPlacement(file, {
         return png;
     };
     const score = async (png) => {
-        const m = measure(await toRaw(png), color, { blend });
-        const px = Math.hypot(m.visual.x - m.box.x, m.visual.y - m.box.y);
-        return { m, pct: (px / Math.min(W, H)) * 100, px: px / scale };
+        const m = measure(await toRaw(png), color, { blend, chevron });
+        const { pct, px } = offCenter(m);
+        return { m, pct, px: px / scale };
     };
 
     const before = await bake(0, 0);
+    const initial = await score(before);
     let dx, dy;
-    if (offset === "auto") {
-        const m = measure(await toRaw(art), color, { blend });
-        dx = clampX(m.offset.x); dy = clampY(m.offset.y);
+    if (offset === "auto" && chevron) {
+        // The flattened render includes the actual stroke edges. Account for
+        // rounding of the initial origin, then snap only once in bake().
+        dx = clampX(initial.m.offset.x + Math.round((W-pw)/2) - (W-pw)/2);
+        dy = clampY(initial.m.offset.y + Math.round((H-ph)/2) - (H-ph)/2);
+    } else if (offset === "auto") {
+        dx = clampX(artwork.offset.x); dy = clampY(artwork.offset.y);
         for (let i = 0; i < passes; i++) {
             const r = (await score(await bake(dx, dy))).m;
             const nx = clampX(dx - (r.visual.x - r.box.x)), ny = clampY(dy - (r.visual.y - r.box.y));
@@ -540,9 +558,11 @@ export async function renderPlacement(file, {
         dx = clampX((offset.x / 100) * pw); dy = clampY((offset.y / 100) * ph);
     }
     const after = await bake(dx, dy);
+    const final = await score(after);
     return {
-        before: { png: before, ...(await score(before)) },
-        after: { png: after, ...(await score(after)) },
+        before: { png: before, ...initial },
+        after: { png: after, ...final },
+        ...(chevron && { chevron: { ...final.m.chevron, shiftX: final.m.chevron.shiftX / scale } }),
         offset: { x: (dx / pw) * 100, y: (dy / ph) * 100, px: { x: dx / scale, y: dy / scale } },
         element: { width: ew, height: eh }, container: { width: cw, height: ch }, scale, plate: color, warnings, inside,
     };
@@ -723,6 +743,44 @@ export async function renderTile(file, { size = 256, art = 0.76, plate = "#fffff
     return { png: tile, artwork: m, placed: { left, top }, result, plate: color, warnings };
 }
 
+// Independent rounding can leave the extremes on opposite sides of the goal.
+// Keep each fit anchor fixed. For the others, also try the adjacent file height
+// towards the goal, preserving the aspect ratio and the layout limits.
+async function refineRoundedStrip(scaled, goal, render, fits) {
+    const size = s => s.m.perceivedSize;
+    const choices = [];
+    for (const s of scaled) {
+        const options = [s];
+        const h = s.H + Math.sign(goal - size(s));
+        if (h > 0 && h !== s.H && s.r.correction < 1) {
+            try {
+                const next = await render(s.r, h / s.r.full.height);
+                if (fits(next)) options.push(next);
+            } catch (error) {
+                // A faint mark can disappear at the neighbouring size.
+                if (error.code !== "NO_INK") throw error;
+            }
+        }
+        choices.push(options.sort((a, b) => size(a) - size(b)));
+    }
+
+    // For each possible lower bound, choosing the smallest eligible size
+    // per file minimizes the upper bound. Keep the original on ties.
+    let best = scaled;
+    let spread = sizeSpread(best.map(size));
+    for (const low of new Set(choices.flat().map(size))) {
+        if (low > goal) continue;
+        const trial = choices.map(options => options.find(s => size(s) >= low));
+        if (trial.includes(undefined)) continue;
+        const candidate = sizeSpread(trial.map(size));
+        if (candidate < spread) {
+            spread = candidate;
+            best = trial;
+        }
+    }
+    return best;
+}
+
 /**
  * Lay logos out on shared baselines. `sizing: "height"` gives every logo the same
  * ink-box height (the geometric default); `sizing: "visual"` equalizes visual size,
@@ -744,8 +802,8 @@ export async function renderTile(file, { size = 256, art = 0.76, plate = "#fffff
  * contents relative to a narrower one.
  *
  * `scale` renders at that many device pixels per CSS pixel: a 1px rounding step is
- * about 4% of a 24px logo, so a size check at 1x cannot resolve the 3% gate. Every
- * returned size is in CSS pixels. `verify` holds the perceived size of each logo as
+ * about 4% of a 24px logo. The canvas uses device pixels. The CSS dimensions
+ * and `verify` use CSS pixels. `verify` holds the perceived size of each logo as
  * rendered, and their spread, which is the size gate.
  */
 export async function renderStrip(files, {
@@ -769,6 +827,8 @@ export async function renderStrip(files, {
     }));
     const rows = equalize(loaded, { height, maxWidth, strength: sizing === "visual" ? strength : 0, target, metric, grow });
     const perRow = Math.max(1, Math.min(columns, rows.length));
+    const equalized = sizing === "visual" && strength === 0.5 && metric === "contrast";
+    const fits = (s) => s.m.inkBox.width <= maxWidth && (grow || s.m.inkBox.height <= height);
 
     /** The whole file at k device pixels per source pixel, measured, with its visible ink cut out for drawing. */
     const render = async (r, k) => {
@@ -776,15 +836,15 @@ export async function renderStrip(files, {
         const filePng = await sharp(r.fullPng).resize(W, H, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
         const flattened = await sharp(filePng).flatten({ background: toHex(color) }).png().toBuffer();
         const fileRaw = await toRaw(flattened);
-        const m = measure(fileRaw, color);
+        const m = measureInk(fileRaw, color, r.file, () => r.warnings);
         const ink = await cropToInk(flattened, fileRaw, color);
         const cut = ink.crop ?? { left: 0, top: 0, width: W, height: H };
         return { r, k, W, H, m, png: ink.png, cut, w: cut.width, h: cut.height };
     };
-    const scaled = [];
+    let scaled = [];
     for (const r of rows) {
         let s = await render(r, r.scale);
-        for (let tries = 0; s.m.inkBox.width > maxWidth || (!grow && s.m.inkBox.height > height); tries++) {
+        for (let tries = 0; !fits(s); tries++) {
             if (tries === 24) throw new Error(`cannot fit ${r.file} into a ${css.height}px row at ${scale}x; raise --height, --max-width, or --scale`);
             const k = s.k * Math.min(maxWidth / s.m.inkBox.width, grow ? 1 : height / s.m.inkBox.height) * 0.99;
             s = await render(r, k);
@@ -818,10 +878,14 @@ export async function renderStrip(files, {
                     if (Math.abs(ratio - 1) < 0.004) continue;
                     const next = await render(s.r, s.k * ratio);
                     if (next.W === s.W && next.H === s.H) continue;
-                    if ((!grow && next.m.inkBox.height > height + 0.5) || next.m.inkBox.width > maxWidth) continue;
+                    if (!fits(next)) continue;
                     scaled[i] = next; moved = true;
                 }
                 if (!moved) break;
+            }
+
+            if (equalized && target === "fit" && sizeSpread(scaled.map(objective)) > GATES.sizeSpreadPct) {
+                scaled = await refineRoundedStrip(scaled, goal, render, fits);
             }
         }
     }
@@ -865,11 +929,22 @@ export async function renderStrip(files, {
         r.scale = s.k;
         const final = await sharp(png).extract({ left: r.placed.left, top: r.placed.top, width: s.w, height: s.h }).png().toBuffer();
         r.perceived = measure(await toRaw(final), color).perceivedSize / scale;
+        // A browser can snap a fractional <img> height to a whole CSS pixel.
+        // Keep the measured raster dimensions until the final transform. The
+        // exported PNG has a different origin because we cropped the file.
+        const center = centering === "visual" ? s.m.visual : s.m.box;
+        const positioned = (w, h, x, y) =>
+            `position:absolute;left:50%;top:50%;width:${w}px;height:${h}px;max-width:none;max-height:none;` +
+            `transform-origin:top left;transform:scale(${1 / scale}) translate(${-Math.round(x)}px,${-Math.round(y)}px)`;
         r.css = {
             // The whole file as the page sets it, the ink inside it, and the optical move of the file box.
             file: { width: s.W / scale, height: s.H / scale },
             ink: { width: s.m.inkBox.width / scale, height: s.m.inkBox.height / scale },
-            translate: { x: s.m.offset.x / scale, y: s.m.offset.y / scale },
+            translate: { x: (s.W / 2 - center.x) / scale, y: (s.H / 2 - center.y) / scale },
+            positioned: {
+                file: positioned(s.W, s.H, center.x, center.y),
+                crop: positioned(s.w, s.h, center.x - s.cut.left, center.y - s.cut.top),
+            },
         };
         const enlarged = s.W / r.full.width;
         if (r.format !== "svg" && enlarged > 1.05) {
@@ -880,7 +955,7 @@ export async function renderStrip(files, {
     return {
         png, rows, width, height: totalHeight, rowHeight: height + rowGap, baselines, bg: color, scale, css,
         // The gate is on perceived size, which only the default rule equalizes.
-        equalized: sizing === "visual" && strength === 0.5 && metric === "contrast",
+        equalized,
         verify: { perceived, spread: sizeSpread(perceived), reason: sizeSpread(perceived) > GATES.sizeSpreadPct ? "incompatible constraints or device-pixel rounding; increase resolution or relax limits" : null },
     };
 }
@@ -904,6 +979,7 @@ export function formatMeasure(m, label = "", { verdict = false, css = true, note
     lines.push(`mass centroid    ${f1(m.mass.x)}, ${f1(m.mass.y)}${m.discounted ? "  (contrast-weighted, accent discounted)" : "  (accent discount off: faint ink is " + Math.round(Math.max(m.accentShare, m.lumaAccentShare) * 100) + "% of the mark, alpha centroid used)"}`);
     lines.push(`extent center    ${f1(m.extent.x)}, ${f1(m.extent.y)}  (box of the ink the eye reads, ${side(m.extentBox.width)}x${side(m.extentBox.height)})`);
     lines.push(`visual center    ${f1(m.visual.x)}, ${f1(m.visual.y)}  (extent moved ${m.blend} of the way to mass)`);
+    if (m.chevron) lines.push(`chevron target  ${m.chevron.direction}, x shift ${m.chevron.shiftX.toFixed(2)}px (ordinary error ${m.chevron.boxErrorPct.toFixed(2)}%)`);
     lines.push(`faint-ink share  colour ${Math.round(m.accentShare * 100)}%, luma ${Math.round(m.lumaAccentShare * 100)}% below contrast ${ACCENT_CONTRAST}`);
     lines.push(`visual size      ${f1(m.sizes.contrast)}px (sqrt of contrast-weighted ink area)`);
     lines.push(`perceived size   ${f1(m.perceivedSize)}px (geometric mean of visual size and ink height; equal across an equalized set)`);

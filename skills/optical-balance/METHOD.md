@@ -4,7 +4,7 @@ This file explains the formulas behind `scripts/lib.mjs`. `SKILL.md` defines the
 
 ## One pass over the pixels
 
-The script reads a raster. It rasterizes vector input first, at a 1024px longest edge, so an SVG measures like the bitmap that a browser paints from it. For each pixel with alpha above the trimming threshold:
+The script reads a raster. It rasterizes vector input first, at a 1024px longest edge. Browser rasterization can differ. For each pixel with alpha above the trimming threshold:
 
 ```
 luma         = 0.299 R + 0.587 G + 0.114 B       Rec. 601
@@ -63,6 +63,26 @@ For a triangle, the two errors are almost equal, so the midpoint is the answer. 
 1. If the faint-ink share is above 1/3, or no pixel has weight, the mass is the alpha centroid.
 2. If no ink is measurable, measurement fails clearly.
 
+## Open navigation chevrons
+
+The explicit `chevron` option changes the horizontal placement target. It leaves the visual center, vertical target, and size calculation unchanged.
+Use it only for a single open left or right chevron. The script does not infer a direction from filenames or pixels.
+
+```
+shiftX = direction × extentBox.height / 16        right +1, left −1
+offset.x = box.x + shiftX − visual.x
+offset.y = box.y − visual.y
+```
+
+The reference adjustment was one CSS pixel toward the tip for a measured extent height of 16 CSS pixels.
+This proportion follows the visible stroke as it scales. File padding and button size do not set the shift.
+The multiplier is a design preference from the reviewed example. The [stroke tests](EVIDENCE.md#open-navigation-chevrons) check implementation and rendering.
+
+`place` measures the flattened, box-centered render, accounts for whole-pixel placement, and clamps the move to available room.
+It measures the final render again. Both `place` and `check` use the existing tolerance against the selected target.
+`chevron.boxErrorPct` retains the ordinary distance to the box center on that same image.
+`chevron.shiftX` uses CSS pixels in `place` and image pixels in `measure` and `check`.
+
 ## The perceived size
 
 ```
@@ -81,6 +101,16 @@ correction       target perceived size ÷ baseline perceived size  (default)
 
 The default uses perceived size directly, including unequal width-limited baseline heights.
 `strip` renders these sizes, then corrects each render toward the same rule, at the `--strength` and `--metric` given.
+If the default fit still misses the gate, it tries the adjacent whole-pixel file height toward the goal for each non-anchor.
+It preserves the fit anchor and rejects candidates outside the height or width limits.
+It keeps the combination with the smallest spread among these choices. The flattened strip still decides the result.
+Reproduce the rounding case with `cd scripts && node --test --test-name-pattern="small strip" v2-test.mjs`.
+
+Browsers can round a fractional image height before drawing it.
+The fixed-cell styles use the measured device dimensions and scale the image down around its top left corner.
+They round the center in device pixels and subtract the crop origin for exported PNGs.
+Run `cd scripts && npm run test:browser` to check the resulting screenshots.
+
 The size gate always reads perceived size. A row at another power or metric is not equalized to it, and `strip` says so.
 The historical power 0.5 has an exact meaning at equal baseline heights. When all elements start at one ink height, the correction makes their perceived sizes equal. Perceived size gives the mass and the extent equal weight, as the visual center does. A power of 1 makes the ink areas equal, and that goes too far, because it ignores the extent.
 
