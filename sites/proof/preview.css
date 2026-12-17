@@ -1,0 +1,47 @@
+.report-card { position: relative; overflow: hidden; border-radius: 12px; background: white; box-shadow: var(--card-shadow); }
+.report-peek { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #ededed; }
+.report-peek iframe {
+    position: absolute; top: 8%; left: 13%; border: 0; pointer-events: none;
+    /* Scale the document to 74% of the card without reflowing it to a thumbnail. */
+    width: calc(74% / .625); height: calc(100% / .625); transform: scale(.625); transform-origin: top left;
+    box-shadow: 0 2px 6px #0001, 0 16px 40px #0002;
+}
+@media (max-width: 550px) {
+    .report-peek iframe { width: calc(74% / .4); height: calc(100% / .4); transform: scale(.4); }
+}
+.report-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--hair); padding: 10px 12px; font-weight: 500; }
+.report-meta span { display: block; font-weight: 400; font-variant-numeric: tabular-nums; }
+.report-meta a { color: var(--ink); background: var(--well); border-radius: 24px; padding: 6px 12px; text-decoration: none; font-size: 12px; }
+.report-meta a::after { position: absolute; inset: 0; content: ""; }
+.report-meta a:hover { background: var(--hair); }
+.report figcaption { margin-top: 12px; }
+.report figcaption a { display: inline-block; min-width: 28px; line-height: 28px; text-align: center; font-size: 12px; }
+.report figcaption p { margin: 4px 0 0; color: var(--muted); }
+
+html:has(#report-viewer[open]) { overflow: hidden; }
+#report-viewer {
+    width: min(768px, 100vw - 32px); max-width: none; max-height: none;
+    padding: 0; border: 0; background: transparent; color: inherit;
+}
+#report-viewer::backdrop { background: rgb(0 0 0 / .5); }
+#report-viewer iframe {
+    display: block; width: 100%; height: calc(100dvh - 112px); border: 0; border-radius: 12px;
+    background: white; box-shadow: 0 8px 24px #0002;
+}
+.report-tools {
+    display: flex; width: fit-content; margin: 0 auto 12px; padding: 4px; background: white;
+    border-radius: 32px; box-shadow: 0 2px 8px #0002;
+}
+.report-tools a, .report-tools button {
+    display: inline-flex; gap: 4px; align-items: center; justify-content: center;
+    color: inherit; background: transparent; border: 0; border-radius: 24px; min-height: 32px;
+    padding: 0 9px; font-size: 12px; font-weight: 500; text-decoration: none; cursor: pointer;
+}
+.report-tools button { width: 32px; font-size: 20px; font-weight: 400; }
+.report-tools :focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+    .report-tools a:hover, .report-tools button:hover { background: var(--well); }
+}
+@media (max-width: 359px) {
+    .report-tools a { padding: 0 6px; }
+}

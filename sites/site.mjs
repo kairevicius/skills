@@ -4,6 +4,9 @@ export const siteCSS = readFileSync(new URL('./style.css', import.meta.url), 'ut
 // The avatar is inlined, so the rail renders the same from dist/, from _site/, and from an --inline build.
 const author = `<a class="author" href="https://github.com/kairevicius"><img src="data:image/jpeg;base64,${readFileSync(new URL('./avatar.jpg', import.meta.url)).toString('base64')}" alt="" width="28" height="28">Paulius Kairevicius</a>`;
 
+export const document = (title, description, content) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#fafafa"><title>${title}</title><meta name="description" content="${description}"></head><body><main>${content}</main></body></html>`;
+
 export function navigation(page, prefix) {
     const links = [
         ['home', 'Skills', ''],

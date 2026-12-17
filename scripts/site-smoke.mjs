@@ -75,7 +75,9 @@ try {
                         bodyFont,
                     };
                 });
-                assert.ok(typography.bodyFont.startsWith('system-ui'), `${name} must use the body sans`);
+                // The generated report is a standalone document with its own system font stack.
+                const font = frame.url() === base + 'proof/example/proof.html' ? '-apple-system' : 'system-ui';
+                assert.ok(typography.bodyFont.startsWith(font), `${name} must use the body sans`);
                 assert.deepEqual(typography.alternateFonts, [], `${name} has alternate fonts @ ${width}`);
                 assert.ok(typography.headings.every(title => !/[§¶#↗🔗]\s*$/.test(title)), `${name} has heading anchor marks`);
             }
@@ -102,6 +104,42 @@ try {
             await page.keyboard.press('Enter');
             assert.equal(await page.evaluate(() => document.activeElement.id), 'content');
             await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+            if (name === 'proof') {
+                const card = page.locator('.report-card');
+                const viewer = page.getByRole('dialog', { name: 'Proof of work — Dana Example' });
+                const report = viewer.frameLocator('iframe');
+                await card.frameLocator('iframe').locator('h1').waitFor();
+                await card.scrollIntoViewIfNeeded();
+                const peek = await card.locator('.report-peek').boundingBox();
+                const articleUrl = page.url();
+                await page.mouse.click(peek.x + peek.width / 2, peek.y + peek.height / 2);
+                await report.locator('h1').waitFor();
+                assert.equal(await report.locator('html').evaluate(el => el.scrollWidth === el.clientWidth), true);
+                for (const ext of ['html', 'md', 'json']) {
+                    const [download] = await Promise.all([
+                        page.waitForEvent('download'),
+                        viewer.locator(`[download][href$=".${ext}"]`).click(),
+                    ]);
+                    assert.deepEqual(readFileSync(await download.path()), readFileSync(resolve(root, 'proof/example/proof.' + ext)));
+                }
+                await report.locator('a[href="#e5"]').first().click();
+                await report.locator('#e5:target').waitFor();
+                await page.keyboard.press('Escape');
+                await viewer.waitFor({ state: 'hidden' });
+                assert.ok(await card.locator('a').evaluate(link => link === document.activeElement));
+                for (const id of ['e1', 'e5']) {
+                    await page.locator(`.report a[href$="#${id}"]`).click();
+                    await report.locator('#' + id + ':target').waitFor();
+                    await viewer.getByRole('button', { name: 'Close' }).click();
+                }
+                await card.locator('a').press('Enter');
+                await report.locator('h1').waitFor();
+                assert.equal(await report.locator('html').evaluate(el => el.scrollTop), 0);
+                await page.mouse.click(4, 4);
+                await viewer.waitFor({ state: 'hidden' });
+                assert.equal(page.url(), articleUrl);
+                console.log(`Proof preview PASS: downloads, evidence, Escape, focus and reopen @ ${width}`);
+            }
             if (name === 'write-up') {
                 const frame = page.frameLocator('iframe.demo');
                 await frame.locator('#layerPicker').selectOption('play');
