@@ -199,7 +199,7 @@ test("larger count words and multiplier words are read", () => {
 
 test("a token with a unit never matches a unitless count from git", () => {
   const cls = (description, facts) => classifyNumbers(description, facts).numbers.map((n) => n.class);
-  assert.deepEqual(cls("95% faster, 95x smaller, #95, 95", { prNumber: 95 }), ["unbacked", "unbacked", "rederived", "rederived"]);
+  assert.deepEqual(cls("95% faster, 95x smaller, #95, PR 95", { prNumber: 95 }), ["unbacked", "unbacked", "rederived", "rederived"]);
   assert.deepEqual(cls("17ms across 17 commits", { rangeCount: 17 }), ["unbacked", "rederived"]);
   const days = { token: "12ms", source: "summary", field: "active_days", value: 12 };
   assert.deepEqual(cls("p95 fell to 12ms", { measures: [days] }), ["unbacked"]);
@@ -207,4 +207,29 @@ test("a token with a unit never matches a unitless count from git", () => {
   assert.deepEqual(cls("40% of commits", { measures: [share] }), ["rederived"]);
   assert.deepEqual(cls("17ms saved", { subjects: [{ sha: "a".repeat(40), subject: "touch 17 files" }] }), ["unbacked"]);
   assert.deepEqual(cls("17ms saved", { subjects: [{ sha: "a".repeat(40), subject: "save 17ms" }] }), ["self_reported"]);
+});
+
+test("PR numbers, range lengths and units cannot back unrelated counts", () => {
+  const subjects = [{ sha: "a".repeat(40), subject: "Save 7ms (#7)" }];
+  for (const text of ["7 users", "7 % faster", "7 fps"]) {
+    const { numbers } = classifyNumbers(text, { subjects, prNumber: 7, rangeCount: 7 });
+    assert.equal(numbers[0].class, "unbacked", text);
+  }
+  assert.equal(classifyNumbers("Saved 7 ms", { subjects }).numbers[0].class, "self_reported");
+});
+
+test("a stale explicit measure cannot fall back to a subject, stat or second measure", () => {
+  const correct = { token: "7", source: "summary", field: "authored_commits", value: 7 };
+  const stale = { ...correct, field: "active_days", value: 3 };
+  for (const measures of [[stale], [correct, stale]]) {
+    const { numbers } = classifyNumbers("7 files", {
+      measures, stats: { files: 7 }, subjects: [{ sha: "a".repeat(40), subject: "Add 7 files" }],
+    });
+    assert.equal(numbers[0].class, "unbacked");
+  }
+});
+
+test("PR identifiers stay distinct from counts when copied into claims", () => {
+  assert.deepEqual(missingNumbers("Shipped in PR #7", ["Pull request 7"]), []);
+  assert.equal(missingNumbers("Shipped 7 features", ["Pull request 7"]).length, 1);
 });

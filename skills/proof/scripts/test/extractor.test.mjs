@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   collect,
+  computeSummary,
   matchesGlob,
   matchesAnyGlob,
   isSubject,
@@ -648,4 +649,45 @@ describe("separator bytes in history", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+test("discovery respects both revision and author calendar day", () => {
+  const discover = (...args) => execFileSync(process.execPath, [CLI, "--repo", fixtureDir, "--discover", "ada", ...args], { encoding: "utf8" });
+  assert.match(discover("--rev", fixtureShas.s1), /^1\tAda Example </);
+  assert.match(discover("--since", "2026-03-30"), /^2\tada <[^>]+>\n$/);
+});
+
+test("recent activity includes the selected day at midnight in the author's offset", () => {
+  const day = "2026-03-30";
+  const record = { day, month: day.slice(0, 7), files: [], coauthors: [], authorDate: new Date(day + "T00:00:00+03:00") };
+  assert.equal(computeSummary([record], { since: day, asOf: ASOF }).recent_commits_90d, 1);
+});
+
+test("coauthors with human names and vendor substrings do not inflate trailer counts", () => {
+  const records = ["Claude Smith <claude@example.org>", "Devin Doe <d@example.org>", "Eve <eve@cursor.example>",
+    "Claude Code <noreply@anthropic.com>", "Copilot <copilot@github.com>"].map((trailer) => ({
+      day: "2026-03-30", month: "2026-03", files: [], coauthors: [trailer], authorDate: new Date(ASOF),
+    }));
+  assert.equal(computeSummary(records, { asOf: ASOF }).ai_coauthored_commits, 2);
+});
+
+test("remote URLs omit local paths, query strings, fragments and userinfo", () => {
+  const repo = path.join(workDir, "local-clone");
+  execFileSync("git", ["clone", "-q", fixtureDir, repo]);
+  const remote = () => collect({ repo, identities: [ADA_EMAIL], blameTop: 0 }).repo.remote;
+  assert.equal(remote(), null);
+  execFileSync("git", ["-C", repo, "remote", "set-url", "origin", "https://user:token@github.com/org/repo?secret=yes#extra"]);
+  assert.equal(remote(), "https://github.com/org/repo");
+});
+
+test("fresh default drafts ignore only report files and preserve existing renders", () => {
+  const repo = path.join(workDir, "draft-repo");
+  execFileSync("git", ["clone", "-q", fixtureDir, repo]);
+  const start = () => execFileSync(process.execPath, [CLI, "--repo", repo, "--author", ADA_EMAIL, "--draft"], { stdio: "pipe" });
+  start();
+  writeFileSync(path.join(repo, "proof", "proof.html"), "existing");
+  writeFileSync(path.join(repo, "proof", "unrelated.txt"), "keep visible");
+  assert.equal(runGit(repo, ["status", "--short", "-uall"]).trim(), "?? proof/unrelated.txt");
+  assert.throws(start);
+  assert.equal(readFileSync(path.join(repo, "proof", "proof.html"), "utf8"), "existing");
 });

@@ -1,28 +1,13 @@
-# Role baselines — what the gaps measure against
+# Role baselines
 
-A gap is a capability the subject's role family usually demonstrates in a
-repository and this repository does not show. Without a baseline, "gaps" is a
-list of whatever the author happened to think of; with one, it is a checklist a
-reader can audit. `subject.role_family` selects the table; absent means
-`software_engineering`.
+Use the table for `subject.role_family` when drafting gaps. Select only capabilities relevant to this project and role.
+A static documentation site gives little reason to assess database work.
 
-How to use it in Phase 5 of the workflow:
-
-1. Take the table for the subject's role family.
-2. For each row, ask: does the git history show this? Look at directories,
-   file types, and claims already drafted — not at intentions.
-3. Rows with weak or no evidence become gaps, written as
-   `<capability>: <what the history shows>` — for example
-   `Database schema design: 3 touches on migrations in 9 months, none
-   substantive.` Name the count you looked at; never soften ("limited
-   exposure to…").
-4. Rows with strong evidence are already claims. Rows that do not apply to the
-   project at all (no database in a static-site repo) are neither: skip them and
-   say so in `provenance.notes` if the omission could surprise a reader.
-
-A row is a prompt, not a rule. Add a project-specific gap when the repository
-makes one obvious (a CLI tool with no tests), and drop a row when the whole
-project never needed the capability.
+Check the selected history and files before naming a gap. A missing entry in a top-files list proves nothing.
+State what you inspected and where the evidence ends. For example, “The button stories cover color variants. I found no keyboard navigation tests.”
+Use measured counts only when the evidence register supports them.
+If all relevant rows have support, describe an actual limit of the evidence, such as a missing production benchmark.
+Never turn an absence in Git into a judgment about the person.
 
 ## software_engineering
 

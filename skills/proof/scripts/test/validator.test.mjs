@@ -307,3 +307,73 @@ test("--rendered passes on fresh output and fails after one edited byte", () => 
   assert.equal(bad.status, 1);
   assert.match(bad.out, /differs from a fresh render/);
 });
+
+test("draft to redacted report round trip, with protection for both existing files", () => {
+  const out = path.join(tmp, "draft");
+  const raw = path.join(out, "evidence.json");
+  const file = path.join(out, "proof.json");
+  const start = () => spawnSync(process.execPath, [path.join(scripts, "git-evidence.mjs"), "--repo", fixture,
+    "--author", subjectEmail, "--author", subjectEmail.toUpperCase(), "--redacted", "--draft", "--json", raw], { encoding: "utf8" });
+  assert.equal(start().status, 0);
+  const doc = JSON.parse(readFileSync(file, "utf8"));
+  const ev = JSON.parse(readFileSync(raw, "utf8"));
+  assert.equal(run([file], tmp).status, 1, "unfinished draft must fail");
+  assert.deepEqual(doc.subject.identities, [subjectEmail]);
+  assert.deepEqual(doc.provenance.environment, ev.environment);
+  assert.equal(doc.repository.name, null);
+  assert.equal(doc.repository.remote, null);
+  assert.ok(!doc.subject.account);
+  doc.repository.project.description = "A widget library.";
+  for (const field of ["skills", "claims", "evidence", "gaps"]) doc[field] = base[field];
+  const saved = JSON.stringify(doc);
+  writeFileSync(file, saved);
+  assert.equal(start().status, 1);
+  assert.equal(readFileSync(file, "utf8"), saved);
+  assert.deepEqual(JSON.parse(readFileSync(raw)), ev);
+  execFileSync(process.execPath, [renderer, file, "--repo", fixture]);
+  const res = run([file, "--git", "--repo", fixture, "--rendered", out], tmp);
+  assert.equal(res.status, 0, res.out);
+  assert.match(res.out, /self-reported/);
+  assert.doesNotMatch(readFileSync(path.join(out, "proof.html"), "utf8"), /href="https?:/);
+});
+
+test("date filtering rejects old commits and old touches even when the file still exists", async () => {
+  const { collect } = await import("../lib/evidence.mjs");
+  const ev = collect({ repo: fixture, identities: [subjectEmail], since: "2026-03-30", asOf: base.repository.analyzed_at });
+  const doc = clone(base);
+  const { first_authored_commit, last_authored_commit, ...summary } = ev.summary;
+  Object.assign(doc.repository, { first_authored_commit, last_authored_commit, context: ev.context });
+  doc.summary = summary;
+  doc.evidence.pop();
+  doc.claims[0].evidence_refs.pop();
+  assert.equal(gitRun(doc).status, 0);
+  doc.evidence[0].ref = git(fixture, "rev-list", "--max-parents=0", "HEAD");
+  doc.evidence[1].ref = "src/index.test.js";
+  const res = gitRun(doc);
+  assert.equal(res.status, 1);
+  assert.match(res.out, /predates 2026-03-30/);
+  assert.match(res.out, /never touched src\/index.test.js .*since 2026-03-30/);
+});
+
+test("directory evidence has to resolve to a tree", () => {
+  const doc = clone(base);
+  doc.evidence[1].type = "directory";
+  assert.match(gitRun(doc).out, /incompatible with directory/);
+});
+
+test("an invalid option cannot silently downgrade the requested validation", () => {
+  const file = writeDoc(example);
+  for (const args of [["--gti"], ["--rendered"], ["--repo", "--git"], ["--repo", fixture]]) {
+    assert.equal(run([file, ...args], tmp).status, 2);
+  }
+  assert.match(run([file], tmp).out, /Git history unchecked/);
+});
+
+test("a gap must trace its counts and a short claim gets the same wording checks", () => {
+  const doc = clone(base);
+  doc.gaps = ["Only 999 deployments."];
+  expectFail(doc, /gaps\[0\].*999/);
+  doc.gaps = base.gaps;
+  doc.claims[0].short = "Managed the widget team.";
+  assert.match(gitRun(doc).out, /warn: .*managed/);
+});

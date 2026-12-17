@@ -1,9 +1,9 @@
 {
-  "proof_version": "0.3.0",
+  "proof_version": "0.3.1",
   "subject": {
     "name": "Ada Example",
     "identities": ["ada@example.dev"],
-    "headline": "TypeScript-focused product engineer who owns the shared type system and the component layer, and directs AI generation through hand-authored refinement.",
+    "headline": "TypeScript engineer who defined shared event types, migrated ingestion code and built reusable React components.",
     "role_family": "software_engineering"
   },
   "repository": {
@@ -21,10 +21,10 @@
       "since": null
     },
     "project": {
-      "description": "A subscription-billing platform for B2B software companies: it issues invoices, collects payments, and reports revenue. The codebase is a TypeScript monorepo serving one API service and one web application, in production since mid-2024.",
+      "description": "A subscription billing platform for software companies. Its API and web app share type definitions for invoices and payments.",
       "first_commit": "2024-06-12",
-      "structure": "monorepo: 2 apps, 4 packages",
-      "subject_slice": "The subject's footprint concentrates in the shared type-system package and the web application's component layer."
+      "structure": "A monorepo with a web app, an API and shared packages",
+      "subject_slice": "The changes span the shared event types, the ingestion layer and the web component library."
     }
   },
   "summary": {
@@ -61,8 +61,8 @@
     },
     {
       "name": "React",
-      "level": "very_strong",
-      "score": 0.9,
+      "level": "strong",
+      "score": 0.8,
       "claim_refs": ["c3"]
     }
   ],
@@ -80,37 +80,37 @@
       "claim_refs": ["c2"]
     },
     {
-      "label": "AI-directed component engineering",
+      "label": "Component library design",
       "claim_refs": ["c3"]
     }
   ],
   "claims": [
     {
       "id": "c1",
-      "claim": "Designed the shared type system that both the API and the web app consume.",
-      "short": "Designed the shared type system consumed by both the API and the web app.",
+      "claim": "Defined a shared event type that the API and web app use to distinguish billing events.",
+      "short": "Defined billing event types shared by the API and web app.",
       "category": "architecture",
       "confidence": 0.9,
-      "authorship": "hand_authored",
+      "authorship": "unknown",
       "evidence_refs": ["e1", "e2"]
     },
     {
       "id": "c2",
-      "claim": "Migrated the ingestion layer from JavaScript to strict TypeScript without breaking the public API.",
-      "short": "Migrated the ingestion layer from JavaScript to strict TypeScript without breaking the API.",
+      "claim": "Converted ingestion modules to strict TypeScript and updated their tests.",
+      "short": "Migrated ingestion modules and tests to strict TypeScript.",
       "category": "refactoring",
       "confidence": 0.8,
-      "authorship": "mixed",
+      "authorship": "unknown",
       "evidence_refs": ["e3"]
     },
     {
       "id": "c3",
-      "claim": "Built and maintains a reusable component system with 23 components behind a single variant API, largely by directing AI generation and refining the results.",
-      "short": "Built and maintains a 23-component system behind a single variant API, largely via AI-directed generation.",
-      "category": "ai_native",
+      "claim": "Applied a shared variant API across React component files and added examples of how to select a variant.",
+      "short": "Applied a shared variant API to React components and documented its use.",
+      "category": "framework",
       "confidence": 0.85,
-      "authorship": "ai_directed",
-      "evidence_refs": ["e4", "e5"]
+      "authorship": "unknown",
+      "evidence_refs": ["e4", "e6"]
     }
   ],
   "evidence": [
@@ -118,7 +118,7 @@
       "id": "e1",
       "type": "directory",
       "ref": "packages/shared/src/types",
-      "description": "31 files in the shared types package, touched in 118 of the subject's commits.",
+      "description": "The subject touched 31 paths in the shared types package across 118 commits.",
       "measures": [
         { "token": "31", "source": "scope", "key": "packages/shared/src/types/**", "field": "files" },
         { "token": "118", "source": "scope", "key": "packages/shared/src/types/**", "field": "commits" }
@@ -134,13 +134,13 @@
       "id": "e3",
       "type": "commit_range",
       "ref": "cccccccccccccccccccccccccccccccccccccccc..dddddddddddddddddddddddddddddddddddddddd",
-      "description": "17-commit migration sequence: tsconfig strict flags on, then module-by-module conversion with tests kept green."
+      "description": "The range covers 17 commits. They enable strict type checking, convert ingestion modules and update test fixtures."
     },
     {
       "id": "e4",
       "type": "directory",
       "ref": "apps/web/src/components",
-      "description": "23 component files sharing one CVA-style variant convention.",
+      "description": "The subject touched 23 paths in the component directory. The components use a common variant helper.",
       "measures": [
         { "token": "23", "source": "scope", "key": "apps/web/src/components/**", "field": "files" }
       ]
@@ -149,26 +149,31 @@
       "id": "e5",
       "type": "metric",
       "ref": "ai_coauthor_trailers",
-      "description": "140 of 412 authored commits (34%) carry an AI co-author trailer, followed by subject-authored refactor, test, and fix commits on the same files.",
+      "description": "140 of 412 authored commits (34%) carry a recognized AI co-author trailer.",
       "measures": [
         { "token": "140", "source": "summary", "field": "ai_coauthored_commits" },
         { "token": "412", "source": "summary", "field": "authored_commits" },
         { "token": "34%", "source": "summary", "field": "ai_assisted_commit_share" }
       ]
+    },
+    {
+      "id": "e6",
+      "type": "document",
+      "ref": "apps/web/docs/variants.md",
+      "description": "Examples show how to choose button and input variants using the shared API."
     }
   ],
   "narrative": {
-    "authorship": "34% of authored commits carry an AI co-author trailer, concentrated in the component-system commits. The history around them shows the subject specifying the component API, then reviewing and refactoring the generated output, adding tests, and shipping the result to production. The demonstrated capability is directing generation at scale and owning the result end to end: specification, review, refinement, testing, and shipping."
+    "authorship": "34% of authored commits carry a recognized AI co-author trailer. The history does not establish how the subject divided writing and review."
   },
   "gaps": [
-    "distributed systems",
-    "infrastructure and deployment ownership",
-    "database schema design"
+    "The ingestion tests cover conversion errors. They leave retry behavior after a partial import untested.",
+    "The component examples show visual variants. I found no keyboard navigation tests alongside them."
   ],
   "provenance": {
-    "generator": "proof-skill/0.3.0",
+    "generator": "proof-skill/0.3.1",
     "model": "claude-fable-5",
     "environment": { "git": "2.54.0", "node": "v24.13.0" },
-    "notes": "Synthetic example shipped with the skill. SHAs are placeholders; run the validator without --git against this file. Redacted on purpose: repository name and remote are null, and the project description names the domain, not the company. A reader cannot re-derive a redacted proof."
+    "notes": "Synthetic example with placeholder commit hashes. Use document-only validation for this file."
   }
 }

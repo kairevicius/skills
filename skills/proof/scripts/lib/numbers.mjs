@@ -32,7 +32,6 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 // Only a real time of day is skipped: 20:80 is a ratio, and both its numbers are read.
 const CLOCK_RE = /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?!\d)/;
 const TWO_THREE_D_RE = /^[23]D$/i;
-const SIZE_UNITS = ["KB", "MB", "GB", "TB"];
 
 // A 40-char hex run is always a full SHA. A shorter one (7-39) is only treated as an
 // abbreviated SHA when it contains an a-f letter — otherwise it is indistinguishable from
@@ -43,23 +42,13 @@ function hexShaLength(text, i) {
   return m[0].length === 40 || /[a-fA-F]/.test(m[0]) ? m[0].length : 0;
 }
 
-// Longest / most specific first: two-letter size units (allowing exactly one leading
-// space, so "122MB" and "122 MB" read the same), then the multi-letter words, then the
-// single-character suffixes — each guarded so it doesn't swallow the start of an
-// unrelated word ("2 seconds" is not "2s"; "40king" is not "40k").
+// A unit can follow whitespace. Do not consume the start of another word.
 function matchUnit(text, pos) {
   const rest = text.slice(pos);
-  for (const u of SIZE_UNITS) {
-    if (rest.startsWith(u)) return { unit: u, length: u.length };
-    if (rest.startsWith(" " + u)) return { unit: u, length: u.length + 1 };
-  }
-  if (rest.startsWith("ms")) return { unit: "ms", length: 2 };
-  if (rest.startsWith("fps")) return { unit: "fps", length: 3 };
-  if (rest.startsWith("%")) return { unit: "%", length: 1 };
+  const unit = /^(?:[ \t]*)(KB|MB|GB|TB|ms|fps|s|x|%)(?![A-Za-z])/i.exec(rest);
+  if (unit) return { unit: unit[1], length: unit[0].length };
   const nextIsLetter = /[A-Za-z]/.test(rest[1] ?? "");
   if (rest.startsWith("k") && !nextIsLetter) return { unit: "k", length: 1 };
-  if (rest.startsWith("x") && !nextIsLetter) return { unit: "x", length: 1 };
-  if (rest.startsWith("s") && !nextIsLetter) return { unit: "s", length: 1 };
   return null;
 }
 
@@ -108,7 +97,8 @@ export function readNumbers(text) {
       const afterNum = i + numStr.length;
       const unitMatch = matchUnit(text, afterNum);
       const raw = unitMatch ? numStr + text.slice(afterNum, afterNum + unitMatch.length) : numStr;
-      tokens.push({ raw, value, unit: unitMatch ? unitMatch.unit : null, index: i });
+      const isPr = /\b(?:PR|pull request)\s+$/i.test(text.slice(0, i));
+      tokens.push({ raw, value, unit: unitMatch?.unit ?? (isPr ? "#" : null), index: i });
       i = afterNum + (unitMatch ? unitMatch.length : 0);
       continue;
     }
@@ -165,8 +155,7 @@ export function missingNumbers(text, sourceTexts) {
   return readNumbers(text).filter((t) => !have.has(numberKey(t)));
 }
 
-// What a re-derived number is bound to, without the token itself: the renderer prints
-// "<token> = <source>".
+// Describe the source independently of the token being checked.
 const BLAME_LABELS = { share: "the subject's blame share of", subject: "lines blamed to the subject in", total: "lines at head_sha in" };
 function measureLabel(m) {
   const field = String(m.field).replace(/_/g, " ");
@@ -197,11 +186,18 @@ export function classifyNumbers(description, { measures = [], subjects = [], sta
   // count, and "%" matches only a measure that is a share.
   const numbers = tokens.map((t) => {
     const bare = t.unit === null;
-    const measure = measures.find((m) => foldDigits(m.token) === t.raw);
-    if (measure && measure.value !== undefined && measure.value !== null) {
-      const isShare = /share$/.test(String(measure.field));
-      const expected = t.unit === "%" && isShare ? Math.round(100 * measure.value) : bare ? measure.value : undefined;
-      if (expected === t.value) return { ...t, class: "rederived", source: measureLabel(measure) };
+    const bindings = measures.filter((m) => foldDigits(m.token) === t.raw);
+    if (bindings.length) {
+      // An explicit binding is a promise. A matching subject or a second
+      // measure of the same magnitude cannot rescue a stale binding.
+      const valid = bindings.every((m) => {
+        if (!Number.isFinite(m.value)) return false;
+        if (t.unit === "%" && /share$/.test(m.field)) return Math.round(100 * m.value) === t.value;
+        return bare && m.value === t.value;
+      });
+      return valid
+        ? { ...t, class: "rederived", source: bindings.map(measureLabel).join(", ") }
+        : { ...t, class: "unbacked", source: null };
     }
 
     if (stats && bare) {
@@ -213,11 +209,12 @@ export function classifyNumbers(description, { measures = [], subjects = [], sta
       }
     }
 
-    if (bare && rangeCount !== null && t.value === rangeCount) return { ...t, class: "rederived", source: "commits in the cited range" };
-    if ((bare || t.unit === "#") && prNumber !== null && t.value === prNumber) return { ...t, class: "rederived", source: "the cited pull request's number" };
+    const after = description.slice(t.index + t.raw.length);
+    if (bare && t.value === rangeCount && /^(?:-|\s+)commits?\b/i.test(after)) return { ...t, class: "rederived", source: "commits in the cited range" };
+    if (t.value === prNumber && t.unit === "#") return { ...t, class: "rederived", source: "the cited pull request's number" };
 
     for (const s of subjects) {
-      const inSubject = readNumbers(s.subject).some((n) => n.value === t.value && (bare || numberKey(n) === numberKey(t))) || (bare && countWords(s.subject).some((w) => w.value === t.value));
+      const inSubject = readNumbers(s.subject).some((n) => numberKey(n) === numberKey(t)) || (bare && countWords(s.subject).some((w) => w.value === t.value));
       if (inSubject) return { ...t, class: "self_reported", source: `commit ${s.sha.slice(0, 7)} subject: "${s.subject}"` };
     }
 

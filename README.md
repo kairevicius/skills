@@ -8,7 +8,7 @@ Agent skills that turn design decisions and git history into results you can che
 
 - **Optical balance** estimates the visual center and perceived size of logos and icons, gives you a CSS offset, and checks the rendered result. Its heuristic does not prove human preference.
 - **Logo tile** bakes company logos into one even 256px tile and sets the shape, the edge and the initials fallback for the render. It centers plated marks with optical balance.
-- **Proof** turns one person's git history into a CV-style report whose claims cite commits and files. Anyone with the repository can re-derive its numbers.
+- **Proof** turns one person's git history into a CV-style report whose claims cite commits and files. Check the counts against a clone and see which figures come only from commit titles.
 - **Character sheet** turns photos of a real person into 13 studio views with the same face, clothes and light. It is user-invoked and makes paid Gemini image calls.
 - **Soft CAD objects** models product objects in Blender and renders them in one locked look: pastel blue, one blue-gray outline, no shadows. It needs Blender 5.2.
 
@@ -57,10 +57,10 @@ Proof needs git 2.40+ and Node 18.17+. It has no npm dependencies.
 Set `SKILL_ROOT` to the proof folder, then run extraction from the target repository:
 
 ```bash
-node "$SKILL_ROOT/scripts/git-evidence.mjs" --print --author me@example.com
+node "$SKILL_ROOT/scripts/git-evidence.mjs" --draft --print --author me@example.com
 ```
 
-Extraction starts the workflow. Follow the skill to write claims, validate, and render the report.
+This starts a new `proof/proof.json` with the measured fields filled in. Follow [Proof](skills/proof/SKILL.md) to write claims, validate, and render. Keep `proof/evidence.json` private.
 
 ## Reference
 
