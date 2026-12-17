@@ -9,9 +9,7 @@ import {
   renderMarkdown,
   renderHtml,
   forgeBase,
-  bar,
   levelLabel,
-  humanizeSpan,
   monthName,
 } from "../lib/render.mjs";
 
@@ -59,15 +57,9 @@ test("the headline and every stack name appear verbatim in both renders", () => 
   }
 });
 
-test("every evidence id cited in a skill bullet has an html anchor and a register row", () => {
+test("each contribution links to its evidence in Sources", () => {
   const html = renderHtml(example);
-  const claimById = new Map(example.claims.map((c) => [c.id, c]));
-  const cited = new Set();
-  for (const skill of example.skills) {
-    for (const ref of skill.claim_refs) {
-      for (const eid of claimById.get(ref).evidence_refs) cited.add(eid);
-    }
-  }
+  const cited = new Set(example.claims.flatMap(claim => claim.evidence_refs));
   assert.ok(cited.size > 0);
   for (const id of cited) {
     assert.ok(html.includes(`href="#${id}"`), `no anchor link for ${id}`);
@@ -125,11 +117,37 @@ test("forgeBase normalizes the three git remote shapes and rejects garbage", () 
   assert.equal(forgeBase(null), null);
 });
 
-test("bar renders Math.floor(score * 10) filled blocks out of 10", () => {
-  const filledCount = (s) => (s.match(/█/g) || []).length;
-  assert.equal(bar(0.74).length, 10);
-  assert.equal(filledCount(bar(0.74)), 7);
-  assert.equal(filledCount(bar(0.68)), 6);
+test("a report names the project and presents each contribution once before verification", () => {
+  const doc = clone(example);
+  doc.repository.redacted = false;
+  doc.repository.project.name = "Example project";
+  doc.claims[0].claim = "Added file export.";
+  doc.skills.push({ ...doc.skills[0], name: "Another skill" });
+  for (const report of [renderHtml(doc), renderMarkdown(doc)]) {
+    assert.ok(report.indexOf("Example project") < report.indexOf("Contributions"));
+    assert.equal(report.split("Added file export.").length, 2);
+    assert.ok(report.indexOf("Added file export.") < report.indexOf("Sources"));
+    assert.ok(report.indexOf("Sources") < report.indexOf("Report details and verification"));
+    assert.doesNotMatch(report, /█|░/);
+  }
+  doc.repository.redacted = true;
+  const header = renderHtml(doc).split("<header>")[1].split("</header>")[0];
+  for (const intro of [header, renderMarkdown(doc).split("## Contributions")[0]]) {
+    assert.ok(!intro.includes("Example project"));
+    assert.equal(intro.split(doc.subject.name).length, 2);
+  }
+});
+
+test("paths with the same filename remain distinguishable in a contribution", () => {
+  const doc = clone(example);
+  doc.evidence.push(
+    { id: "e80", type: "file", ref: "web/index.ts", description: "First file." },
+    { id: "e81", type: "file", ref: "cli/index.ts", description: "Second file." }
+  );
+  doc.claims[0].evidence_refs = ["e80", "e81"];
+  const row = rowFor(renderHtml(doc), doc.claims[0].id);
+  assert.ok(row.includes(">web/index.ts</a>"));
+  assert.ok(row.includes(">cli/index.ts</a>"));
 });
 
 test("levelLabel maps every schema level to its evidence-strength phrase", () => {
@@ -137,12 +155,6 @@ test("levelLabel maps every schema level to its evidence-strength phrase", () =>
   assert.equal(levelLabel("strong"), "Strong evidence");
   assert.equal(levelLabel("moderate"), "Moderate evidence");
   assert.equal(levelLabel("weak"), "Thin evidence");
-});
-
-test("humanizeSpan renders the days/months/years thresholds", () => {
-  assert.equal(humanizeSpan(271), "9 months");
-  assert.equal(humanizeSpan(20), "20 days");
-  assert.ok(humanizeSpan(800).startsWith("2 years"), humanizeSpan(800));
 });
 
 test("monthName renders a YYYY-MM key as a full month name and year", () => {
@@ -183,7 +195,7 @@ test("the markdown and HTML trust-note sentences are identical modulo markup, wi
   assert.ok(htmlNote.includes('<code>node "$SKILL_ROOT/scripts/validate-proof.mjs" proof.json --git</code>'));
 });
 
-test("claim register rows carry id=\"cN\" for the :target highlight", () => {
+test("contribution rows carry id=\"cN\" for the :target highlight", () => {
   const html = renderHtml(example);
   for (const claim of example.claims) {
     assert.ok(html.includes(`<tr id="${claim.id}">`), `missing id anchor for ${claim.id}`);
@@ -276,7 +288,7 @@ test("markdown: document text cannot forge a line, a section, raw HTML, a link o
   assert.ok(!md.includes("<!--") && !md.includes("<img"), "no raw HTML from the document");
   assert.ok(!/(?<!\\)\[a\]\(/.test(md) && !/!(?<!\\)\[b\]/.test(md), "no live link or image");
   assert.ok(md.includes("\\*\\*Forged\\*\\*"), "emphasis markers are escaped");
-  assert.ok(md.includes("– \\- nested") && md.includes("– 1\\. numbered"), "a field cannot open a list");
+  assert.ok(md.includes("- \\- nested") && md.includes("- 1\\. numbered"), "a field cannot open a list");
   assert.ok(md.includes("\\_\\_bold\\_\\_ and snake_case_name"), "word-internal underscores stay readable");
 });
 

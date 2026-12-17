@@ -81,14 +81,15 @@ Each run replaces the evidence file. Blame describes surviving lines at the revi
 Edit `$OUT/proof.json`. Consult [the schema](schema/proof.schema.json) for fields and [the example](fixtures/proof.example.json) for shape.
 The example is synthetic. Never copy its data.
 
-- Explain the product and audience in `repository.project.description`. Place the subject's contribution in `subject_slice`.
-- Write one checkable sentence per claim. Name the action, object and observable result. Preserve qualifications in `short`.
+- Set `repository.project.name` when known and disclosure is allowed. Omit it when redacted.
+- Describe the product and audience briefly in `repository.project.description`. Use `subject_slice` only when it adds context beyond the claims.
+- Write one checkable sentence per claim. Name the action, object and observable result. Preserve qualifications in any optional `short` summary.
 - Prefer “Added a regression test that rejects duplicate invoices on retry” over “Improved billing reliability.”
 - Give each evidence item a specific description of what a reader should inspect. Use full hashes and exact paths.
 - Group distinct claims into useful `skills`. A small contribution may support just one. Avoid repeating bullets under different labels.
 - Include technologies in `stack` only when the subject used them. Use `capabilities` for distinct, supported outcomes.
 - Set `subject.role_family` from the requested role or the work. Load [ROLE-BASELINES.md](ROLE-BASELINES.md) for relevant gaps.
-- Write the headline last. Begin with the role or work, since the byline already names the subject. Omit predictions about seniority or suitability.
+- Write the headline last. Begin with the role or work, since the header already names the subject. Omit predictions about seniority or suitability.
 
 ### Phase 5 — Check and deliver
 

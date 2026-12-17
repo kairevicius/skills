@@ -25,10 +25,18 @@ test('the design report matches its Git fixture and links to readable evidence',
     run('render-proof.mjs', sample, '--out', work);
     run('validate-proof.mjs', sample, '--repo', repo, '--git', '--rendered', work);
 
-    for (const width of [390, 1280]) {
+    for (const width of [320, 390, 768, 1280]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         await page.goto(pathToFileURL(join(work, 'proof.html')).href);
-        assert.match(await page.locator('h1').innerText(), /Dana Example/);
+        assert.equal(await page.locator('h1').innerText(), 'Forma design system');
+        assert.equal((await page.locator('header').innerText()).match(/Dana Example/g)?.length, 1);
+        assert.equal(await page.locator('.work tr').count(), 3);
+        assert.equal(await page.locator('details[open]').count(), 0);
+        const story = page.getByRole('link', { name: /^button\.stories\.tsx/ });
+        await story.click();
+        assert.equal(await page.locator(':target th').innerText(), 'components/button.stories.tsx');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        await page.locator('summary').click();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
         const ids = await page.locator('a[href^="#"]').evaluateAll(links => [...new Set(links.map(a => a.hash))]);
         assert.ok(ids.includes('#e5'));
