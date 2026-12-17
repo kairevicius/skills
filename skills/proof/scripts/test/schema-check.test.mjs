@@ -15,13 +15,13 @@ function findingAt(findings, path) {
   return findings.find((f) => f.path === path);
 }
 
-test("the shipped example is a valid 0.3.0 document with zero findings", () => {
+test("the shipped example is a valid current document with zero findings", () => {
   const findings = checkSchema(schema, example);
   assert.deepEqual(findings, []);
 });
 
 test("currentVersion reads the schema's declared default", () => {
-  assert.equal(currentVersion(schema), "0.3.0");
+  assert.equal(currentVersion(schema), example.proof_version);
 });
 
 test("acceptedVersion accepts only 0.3.x", () => {

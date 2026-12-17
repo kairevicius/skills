@@ -1,6 +1,6 @@
 {
   "name": "proof",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Turn a repository's git history into claims backed by evidence, and check a proof against a repository.",

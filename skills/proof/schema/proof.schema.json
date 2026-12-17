@@ -19,7 +19,7 @@
     "proof_version": {
       "type": "string",
       "pattern": "^0\\.3\\.[0-9]+$",
-      "default": "0.3.0",
+      "default": "0.3.1",
       "description": "Version of this schema the document conforms to. `pattern` is the range the skill accepts; `default` is the version the skill currently emits. Both are read from this file; no other copy exists."
     },
     "subject": {
@@ -95,7 +95,7 @@
         "last_authored_commit": { "type": "string", "format": "date" },
         "redacted": {
           "type": "boolean",
-          "description": "True when the repository name and remote were withheld on purpose. A reader cannot re-derive a redacted proof."
+          "description": "True when the repository name and remote were withheld on purpose. Checking it requires independent access to the matching repository. Subject emails and paths remain visible."
         },
         "context": {
           "type": "object",
@@ -317,7 +317,7 @@
           },
           "authorship": {
             "enum": ["hand_authored", "ai_directed", "mixed", "unknown"],
-            "description": "How the work was produced. ai_directed work demonstrates specification, review, and refinement: a capability in its own right."
+            "description": "Use unknown unless the workflow is supported by direct evidence or an attributed disclosure. A trailer alone cannot establish review or direction."
           },
           "evidence_refs": {
             "type": "array",
@@ -413,7 +413,7 @@
     "capabilities": {
       "type": "array",
       "maxItems": 12,
-      "description": "The 'Demonstrated capabilities' list, authored: a plain-language label per capability with the claims (each at confidence 0.7 or above) that back it. The renderer falls back to claim categories when absent.",
+      "description": "The 'Demonstrated capabilities' list, authored: a plain-language label per capability with the claims (each at confidence 0.7 or above) that back it. Omitted when absent.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -438,7 +438,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1200,
-          "description": "The 'How the work was produced' paragraph: states the AI co-author share, then what the history shows the subject doing around generated code. Every number in it must appear in an evidence description. Rendered only when ai_assisted_commit_share exceeds 0.1."
+          "description": "Describe documented workflow or an attributed disclosure. Every quantity must appear in an evidence description. Without a paragraph, the renderer reports detected trailers when present."
         }
       }
     },

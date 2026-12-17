@@ -316,7 +316,18 @@ function daysBetweenCalendar(a, b) {
 }
 
 function isAiCoauthored(coauthors) {
-  return coauthors.some((c) => AI_VENDORS.some((v) => c.includes(v)));
+  // Match a tool's display name or known bot account. A human named Claude
+  // or Devin (or a surname containing either) alone is ambiguous.
+  return coauthors.some((c) => {
+    const [name, email = ""] = c.toLowerCase().split("<");
+    if (/^(?:\d+\+)?(?:copilot|claude|codex|cursor|devin|gemini-code-assist)\[bot\]@users\.noreply\.github\.com>/.test(email)) return true;
+    const tool = name.trim().split(/\s+/)[0];
+    if (!AI_VENDORS.includes(tool)) return false;
+    if (tool === "claude" || tool === "devin")
+      return /^(?:claude|devin) (?:code|ai|opus|sonnet|haiku)\b/.test(name) ||
+        /^(?:noreply|claude|devin)@(?:anthropic\.com|devin\.ai|cognition\.ai)>/.test(email);
+    return true;
+  });
 }
 
 export function firstLastDay(records) {
@@ -566,7 +577,7 @@ function defaultIdentity(repo) {
   }
 }
 
-function validateSince(since) {
+export function validateSince(since) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(since ?? "");
   if (!m) throw new EvidenceError(`--since must be YYYY-MM-DD, got: ${since}`, 2);
   const y = Number(m[1]);
@@ -831,7 +842,8 @@ export function computeRecentWindow(records, since, asOf, exclude, limit = 5) {
   const winStart = Math.max(sinceMs, asOfMs - 90 * 86400000);
   const inWindow = records.filter((r) => {
     const t = r.authorDate.getTime();
-    return t > winStart && t <= asOfMs;
+    // --since uses the author's calendar day, including midnight and UTC+ offsets.
+    return (!since || r.day >= since) && t > asOfMs - 90 * 86400000 && t <= asOfMs;
   });
   const dirCounts = new Map();
   for (const r of inWindow) {
@@ -1001,12 +1013,24 @@ function collectSubjectShas(repo, rev, identities) {
 // (its pattern only rejects "://…@").
 function stripRemoteUserinfo(url) {
   if (!url) return url;
-  return url.replace(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/@]*@/, "$1");
+  // Local paths and query strings can contain usernames or access tokens.
+  const clean = url.split(/[?#]/)[0];
+  if (/^git@[^/:]+:.+/.test(clean)) return clean;
+  if (!/^(?:https?|ssh):\/\//i.test(clean)) return null;
+  return clean.replace(/^([A-Za-z]+:\/\/)[^/]*@/, "$1");
 }
 
 // ---------------------------------------------------------------------------
 // collect() — the one entry point the CLI calls
 // ---------------------------------------------------------------------------
+
+export function resolveRevision(repo, rev = "HEAD") {
+  try {
+    return runGit(repo, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]).trim();
+  } catch (err) {
+    throw new EvidenceError(`could not resolve rev '${rev}' in ${repo}: ${err.message}`, 5);
+  }
+}
 
 export function collect(opts = {}) {
   const repo = opts.repo ? path.resolve(opts.repo) : process.cwd();
@@ -1043,12 +1067,7 @@ export function collect(opts = {}) {
     );
   }
 
-  let headSha;
-  try {
-    headSha = runGit(repo, ["rev-parse", `${rev}^{commit}`]).trim();
-  } catch (err) {
-    throw new EvidenceError(`could not resolve rev '${rev}' in ${repo}: ${err.message}`, 5);
-  }
+  const headSha = resolveRevision(repo, rev);
 
   const warnings = [];
   if (!gitSupportsAttrSource()) {
@@ -1097,12 +1116,17 @@ export function collect(opts = {}) {
     throw new EvidenceError(
       `zero commits matched identity email(s) [${identities.join(", ")}]` +
         (since ? ` since ${since}` : "") +
-        ` in ${repo}. Stop — do not fabricate a proof.`,
+        ` in ${repo}. Stop and use --discover <text> to check the email and revision.`,
       3
     );
   }
 
   const identityRows = buildIdentityRows(records);
+
+  for (const id of identities) {
+    if (!identityRows.some((row) => isSubject(row.email, [id])))
+      warnings.push(`No authored commits for ${id} in this window. Check --discover and --since.`);
+  }
 
   const summary = computeSummary(records, { since, asOf, exclude });
   const { first, last } = firstLastDay(records);
@@ -1123,7 +1147,7 @@ export function collect(opts = {}) {
     .split("\n")
     .filter((line) => line && isSubject(line.slice(line.lastIndexOf("\x1f") + 1), identities))
     .map((line) => line.slice(0, line.lastIndexOf("\x1f")));
-  const prs = computePrs(records, mergeLines.join("\n"));
+  const prs = computePrs(records, mergeLines.filter((line) => !since || line.split("\x1f")[1].slice(0, 10) >= since).join("\n"));
 
   const context = computeContext(repo, headSha, since, identities);
   const repoFirstCommit = computeRepoFirstCommit(repo, headSha);
@@ -1158,7 +1182,7 @@ export function collect(opts = {}) {
     if (stats) blame.push({ path: p, ...stats });
   }
 
-  const scopesResult = {};
+  const scopesResult = Object.create(null);
   for (const g of scopes) scopesResult[g] = computeScopeStats(records, g, exclude);
 
   return {
@@ -1218,7 +1242,7 @@ function resolveExistingCommits(repo, shas) {
   return existing;
 }
 
-export function commitFacts(repo, shas, { exclude = DEFAULT_EXCLUDES } = {}) {
+export function commitFacts(repo, shas, { exclude = DEFAULT_EXCLUDES, attrSource } = {}) {
   const result = new Map();
   const uniqueShas = [...new Set((shas || []).filter(Boolean))];
   const existingShas = resolveExistingCommits(repo, uniqueShas);
@@ -1236,7 +1260,7 @@ export function commitFacts(repo, shas, { exclude = DEFAULT_EXCLUDES } = {}) {
     `--format=${framing.format}`,
     ...existingShas,
   ];
-  const records = parseMainLog(runGit(repo, statsArgs), framing);
+  const records = parseMainLog(runGit(repo, statsArgs, { attrSource }), framing);
 
   // %b (body, excluding the subject line) fetched separately from %s (subject, already
   // in the framed format above): jamming raw multi-line body text into the same %x1f-delimited,
@@ -1282,16 +1306,17 @@ function pathTypeAtRev(repo, rev, p) {
   return t ? t.trim() : null;
 }
 
-export function pathFacts(repo, rev, paths, identities) {
+export function pathFacts(repo, rev, paths, identities, since = null) {
   const result = new Map();
+  if (!paths.length) return result;
   const subjectShas = collectSubjectShas(repo, rev, identities);
   for (const p of paths) {
-    const raw = runGit(repo, ["log", "--no-merges", "--format=%H%x1f%ae", rev, "--", p], { attrSource: rev });
+    const raw = runGit(repo, ["log", "--no-merges", "--format=%as%x1f%ae", rev, "--", p], { attrSource: rev });
     let totalCommits = 0;
     let subjectCommits = 0;
     const otherIdentities = new Set();
     for (const line of raw.split("\n")) {
-      if (!line) continue;
+      if (!line || (since && line.slice(0, 10) < since)) continue;
       totalCommits++;
       const sepIdx = line.indexOf("\x1f");
       const email = line.slice(sepIdx + 1);

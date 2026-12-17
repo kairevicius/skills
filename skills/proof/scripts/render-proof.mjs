@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { renderMarkdown, renderHtml } from "./lib/render.mjs";
+import { checkSchema, loadSchema } from "./lib/schema-check.mjs";
 import { readLogoSvg } from "./lib/evidence.mjs";
 
 function fail(message) {
@@ -51,6 +52,10 @@ try {
 } catch (e) {
   fail(`Could not read or parse ${input}: ${e.message}`);
 }
+
+// Only schema-constrained ids may enter fragment links and table attributes.
+const problems = checkSchema(loadSchema(), doc);
+if (problems.length) fail(`Cannot render ${problems[0].path}: ${problems[0].message}. Run validate-proof.mjs for details.`);
 
 const wantMd = args.md === true;
 const wantHtml = args.html === true;

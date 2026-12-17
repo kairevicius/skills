@@ -51,13 +51,8 @@ test("rendering the same document twice is byte-identical", () => {
 test("the headline and every stack name appear verbatim in both renders", () => {
   const md = renderMarkdown(example);
   const html = renderHtml(example);
-  // Skip only the very first character: the byline lowercases it when the
-  // headline doesn't open on a stylized name, so the rest of the sentence
-  // (all its punctuation, em dashes included) is the part that must survive
-  // untouched.
-  const headlineTail = example.subject.headline.slice(1);
-  assert.ok(md.includes(headlineTail), "markdown headline diverged");
-  assert.ok(html.includes(headlineTail), "html headline diverged");
+  assert.ok(md.includes(example.subject.headline), "markdown headline diverged");
+  assert.ok(html.includes(example.subject.headline), "html headline diverged");
   for (const s of example.stack) {
     assert.ok(md.includes(s.name), `markdown missing stack name ${s.name}`);
     assert.ok(html.includes(s.name), `html missing stack name ${s.name}`);
@@ -105,7 +100,7 @@ test("a non-redacted document with a known forge yields commit/blob/pull links, 
   doc.repository.name = "org/repo";
   doc.repository.remote = "git@github.com:org/repo.git";
   doc.evidence.push(
-    { id: "e6", type: "file", ref: "src/index.ts", description: "Entry point." },
+    { id: "e8", type: "file", ref: "src/index.ts", description: "Entry point." },
     { id: "e7", type: "pull_request", ref: "#142", description: "The PR that shipped it." },
   );
   const html = renderHtml(doc);
@@ -174,7 +169,7 @@ test("--stdout without --md/--html, or with both, is a usage error", () => {
   assert.throws(() => execFileSync(process.execPath, [cliPath, exampleJsonPath, "--stdout", "--md", "--html"], { stdio: "pipe" }));
 });
 
-test("the markdown and HTML trust-note sentences are identical modulo markup, with the scope-honesty sentences unchanged word for word", () => {
+test("the markdown and HTML trust-note sentences are identical modulo markup, with explicit limits on what Git can verify", () => {
   const md = renderMarkdown(example);
   const html = renderHtml(example);
   const mdNote = md.match(/\*\*How to read this\.\*\* (.+)/)[1];
@@ -182,13 +177,10 @@ test("the markdown and HTML trust-note sentences are identical modulo markup, wi
   const strip = (s) => s.replace(/`/g, "").replace(/<\/?(code|b)>/g, "").replace(/\s+/g, " ").trim();
   assert.equal(strip(mdNote).toLowerCase(), strip(htmlNote).toLowerCase());
 
-  const scopeSentence =
-    "The report is also bounded to this repository's git history: work that happens outside code — " +
-    "design, product direction, planning, review — does not appear here. Read it as a floor, not a ceiling.";
-  assert.ok(mdNote.includes(scopeSentence), "markdown is missing the scope-honesty sentence verbatim");
-  assert.ok(htmlNote.includes(scopeSentence), "html is missing the scope-honesty sentence verbatim");
-  assert.ok(mdNote.includes("`validate-proof.mjs --git`"));
-  assert.ok(htmlNote.includes("<code>validate-proof.mjs --git</code>"));
+  assert.match(mdNote, /self-reported/);
+  assert.match(htmlNote, /outside this repository/);
+  assert.ok(mdNote.includes('node "$SKILL_ROOT/scripts/validate-proof.mjs" proof.json --git'));
+  assert.ok(htmlNote.includes('<code>node "$SKILL_ROOT/scripts/validate-proof.mjs" proof.json --git</code>'));
 });
 
 test("claim register rows carry id=\"cN\" for the :target highlight", () => {
@@ -207,7 +199,11 @@ test("active days count the span's calendar days", () => {
 
 test("the logo is always an <img> data URI, never inline <svg> from the repository", () => {
   const hostileSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
-  const html = renderHtml(example, { logoSvg: hostileSvg });
+  assert.ok(!renderHtml(example, { logoSvg: hostileSvg }).includes("<img"));
+  const doc = clone(example);
+  doc.repository.redacted = false;
+  doc.repository.name = "Example";
+  const html = renderHtml(doc, { logoSvg: hostileSvg });
   assert.ok(html.includes('<img class="mark" src="data:image/svg+xml;base64,'));
   assert.ok(!html.includes("<svg"), "the raw <svg> must never appear in the DOM");
   assert.ok(!html.includes("<script>alert"));
@@ -282,4 +278,58 @@ test("markdown: document text cannot forge a line, a section, raw HTML, a link o
   assert.ok(md.includes("\\*\\*Forged\\*\\*"), "emphasis markers are escaped");
   assert.ok(md.includes("– \\- nested") && md.includes("– 1\\. numbered"), "a field cannot open a list");
   assert.ok(md.includes("\\_\\_bold\\_\\_ and snake_case_name"), "word-internal underscores stay readable");
+});
+
+test("both formats show scope, avoid ranking people and never infer AI review", () => {
+  const doc = clone(example);
+  delete doc.narrative;
+  doc.repository.context.since = "2025-11-01";
+  for (const report of [renderHtml(doc), renderMarkdown(doc)]) {
+    assert.match(report, /Since 2025-11-01/);
+    assert.match(report, /140 of 412 authored commits carry/);
+    assert.doesNotMatch(report, /directing generation|contributor rank|#3 contributor/i);
+    assert.match(report, /11 author emails/);
+  }
+});
+
+test("forge links keep filename punctuation inside the path in both formats", () => {
+  const doc = clone(example);
+  doc.repository.redacted = false;
+  doc.repository.name = "org/repo";
+  doc.repository.remote = "ssh://github.com/org/repo.git";
+  doc.evidence[0].ref = "docs/file (draft)#1?.md";
+  doc.evidence[0].type = "document";
+  for (const report of [renderHtml(doc), renderMarkdown(doc)]) {
+    assert.ok(report.includes(`https://github.com/org/repo/blob/${doc.repository.head_sha}/docs/file%20%28draft%29%231%3F.md`));
+  }
+});
+
+test("inactive calendar months leave proportional gaps and a single month needs no graph", () => {
+  const doc = clone(example);
+  doc.summary.activity_by_month = [{ month: "2026-01", commits: 1 }, { month: "2026-04", commits: 2 }];
+  const html = renderHtml(doc);
+  assert.match(html, /left:75%;width:25%;height:100%/);
+  doc.summary.activity_by_month.pop();
+  assert.doesNotMatch(renderHtml(doc), /class="activity"/);
+});
+
+test("render CLI refuses invalid fragment identifiers and incomplete drafts", () => {
+  const out = mkdtempSync(join(tmpdir(), "proof-invalid-"));
+  const file = join(out, "proof.json");
+  const doc = clone(example);
+  doc.evidence[0].id = 'e1"><img src="bad">';
+  writeFileSync(file, JSON.stringify(doc));
+  assert.throws(() => execFileSync(process.execPath, [cliPath, file], { stdio: "pipe" }));
+  assert.ok(!existsSync(join(out, "proof.html")));
+});
+
+test("headlines preserve names and capabilities link to their claims without inferred labels", () => {
+  const doc = clone(example);
+  doc.subject.headline = "Dana defined a shared palette.";
+  assert.ok(renderMarkdown(doc).includes(doc.subject.headline));
+  assert.ok(renderHtml(doc).includes(doc.subject.headline));
+  assert.match(renderHtml(doc), /href="#c1"/);
+  delete doc.capabilities;
+  assert.doesNotMatch(renderHtml(doc), /Demonstrated capabilities/);
+  assert.doesNotMatch(renderMarkdown(doc), /Demonstrated capabilities/);
 });

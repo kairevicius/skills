@@ -43,7 +43,7 @@ const proof = sitePage(document('Proof · Claims a reader can check', 'Turn git 
 <p class="meta"><span>Generate · Check</span><a href="#install">Install ↓</a><a href="https://github.com/kairevicius/skills/tree/main/skills/proof">Skill source ↗</a></p>
 <h2>What it does</h2>
 <p>A CV names a skill. A proof points to the commits and files that show it. The agent extracts one person's work, writes evidence-backed claims, and renders Markdown and HTML reports.</p>
-<p>Every number in the report comes from a script, and the validator re-derives each one from git. Anyone with the repository can run the same check.</p>
+<p>For example, “Added a regression test for duplicate invoices on retry” points a reader to the fix and the test. A reader can inspect both and decide whether the claim holds.</p>
 <p class="editorial">Every claim has a reference. Every gap stays visible.</p>
 <h2>Generate a proof</h2>
 <p>Ask your agent:</p>
@@ -53,17 +53,16 @@ Write the gaps as well as the claims.</code></pre>
 <p>The skill extracts git evidence, guides the agent's judgment, validates the claims, and renders <code>proof.md</code> and <code>proof.html</code>. Reports contain no source code.</p>
 <h2>Check a received proof</h2>
 <pre class="prompt"><code>Use proof to check this proof.json against my clone of the repository.</code></pre>
-<p>The validator prints PASS when every reference resolves and every number re-derives, or lists each one that does not. It cannot tell whether a history was staged.</p>
+<p>With <code>--git</code>, the validator checks the cited changes and counts against your clone. It flags figures found only in commit titles as self-reported. A passing check cannot establish identity or prove a business result.</p>
 <h2 id="install">Install</h2>
 <pre><code>${installCommand('one-skill', 'proof')}</code></pre>
 <p>The skill needs git and Node. Its scripts have no dependencies.</p>
 <p>Set <code>SKILL_ROOT</code> to the installed proof folder. Run the commands from the target repository.</p>
-<pre><code>node "$SKILL_ROOT/scripts/git-evidence.mjs" --print --author me@example.com
-node "$SKILL_ROOT/scripts/validate-proof.mjs" proof/proof.json --git</code></pre>
-<p>Extraction is the first step. Follow <a href="https://github.com/kairevicius/skills/blob/main/skills/proof/SKILL.md">SKILL.md</a> to write, validate, and render the proof.</p>
+<pre><code>node "$SKILL_ROOT/scripts/git-evidence.mjs" --draft --print --author me@example.com</code></pre>
+<p>This creates <code>proof/evidence.json</code> and a draft <code>proof/proof.json</code> with measured fields filled in. Follow <a href="https://github.com/kairevicius/skills/blob/main/skills/proof/SKILL.md">SKILL.md</a> to write, validate, and render the proof.</p>
 <h2>Limits</h2>
-<p>Git cannot show design files, planning, work outside the repository, or inaccessible history. Proof does not rank people or decide a hire.</p>
-<p>A report names paths and commit subjects. You decide whether to share it.</p>
+<p>Proof can cite design assets, documentation and tests in Git. It cannot see work outside the selected history.</p>
+<p>Keep the raw evidence local. Redaction hides the repository and profile links. Paths and commit hashes remain visible, and the JSON includes author emails.</p>
 <footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
 `), 'proof');
 

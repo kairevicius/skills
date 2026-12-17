@@ -5,6 +5,16 @@ document must contain, what the validator rejects, what the scripts emit.
 `schema/proof.schema.json` holds the accepted range (`proof_version.pattern`)
 and the current version (`proof_version.default`); nothing else does.
 
+## 0.3.1
+
+- Start an incomplete report with `git-evidence.mjs --draft`. It fills in Git facts and refuses to replace existing output files.
+- Discovery and validation respect the selected revision and author calendar dates. Changes outside the window can no longer support a path citation.
+- Numeric checks distinguish pull request identifiers, range counts and units. A stale measure fails even when a commit title repeats the figure.
+- The validator names self-reported figures. A document-only pass explicitly leaves Git history unchecked.
+- Trailer detection excludes ambiguous human names. Reports no longer infer review or generation from trailers.
+- Reports show the work period, link evidence in both formats and omit contributor rank. The HTML registers adapt to narrow screens.
+- Existing 0.3.x JSON remains readable. Recheck older counts after extraction changes. Render again before comparing output bytes with this version.
+
 ## After 0.3.0: the recipient protocol is removed
 
 `proof.json` does not change, so `proof_version` stays 0.3.0. The entries below

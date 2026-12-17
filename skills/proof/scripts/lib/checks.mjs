@@ -11,7 +11,7 @@
 //
 import { collect, commitFacts, pathFacts, tryGit, isSubject, asciiLower } from "./evidence.mjs";
 import { loadSchema, currentVersion } from "./schema-check.mjs";
-import { missingNumbers, countWords, classifyNumbers } from "./numbers.mjs";
+import { missingNumbers, countWords, classifyNumbers, readNumbers } from "./numbers.mjs";
 
 // Fields a measure may bind, per source. Anything else (a non-numeric summary field like
 // activity_by_month, a scope/blame measure missing its key, a summary/context measure
@@ -239,15 +239,21 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
     ["subject.headline", doc.subject.headline],
     ["repository.project.subject_slice", r.project?.subject_slice],
     ["narrative.authorship", doc.narrative?.authorship],
+    ...doc.gaps.map((gap, i) => [`gaps[${i}]`, gap]),
   ];
   for (const [where, text] of numberTracedNarrativeFields) {
     if (typeof text !== "string") continue;
+    for (const w of countWords(text))
+      fail("document", null, "hygiene", "count_word", `${where}: "${w.raw}" is a count word. Cite a measured digit instead.`);
     for (const tok of missingNumbers(text, allEvidenceDescriptions))
       fail("document", null, "hygiene", "narrative_number_uncited", `${where}: "${tok.raw}" does not appear in any evidence description`);
   }
 
   const narrative = [];
   const collectNarrative = (where, text) => { if (typeof text === "string") narrative.push([where, text]); };
+  collectNarrative("subject.name", doc.subject.name);
+  collectNarrative("repository.project.name", r.project?.name);
+  collectNarrative("repository.project.structure", r.project?.structure);
   collectNarrative("subject.headline", doc.subject.headline);
   collectNarrative("repository.project.description", r.project?.description);
   collectNarrative("repository.project.subject_slice", r.project?.subject_slice);
@@ -278,6 +284,8 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
     const git = (...a) => tryGit(repo, a);
     const head = r.head_sha;
     const identities = doc.subject.identities;
+    const since = r.context?.since;
+    const inWindow = (day) => !since || day >= since;
 
     if (git("cat-file", "-e", `${head}^{commit}`) === null) {
       fail("document", null, "trust", "head_sha_missing", `repository.head_sha ${head} does not exist in this repository`);
@@ -285,15 +293,16 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
       const current = git("rev-parse", "HEAD")?.trim();
       if (current && current !== head) note("head_mismatch", `HEAD is ${current.slice(0, 10)}; the proof describes ${head.slice(0, 10)} — checks are pinned to the proof`);
 
-      const authoredBySubject = (sha) => {
-        const email = git("log", "-1", "--format=%ae", sha);
-        return email !== null && isSubject(email.trim(), identities);
-      };
       const checkCommit = (e, sha) => {
         if (!/^[0-9a-f]{40}$/.test(sha)) { fail("evidence", e.id, "trust", "sha_not_full", `evidence ${e.id}: ${sha} is not a full 40-character SHA`); return false; }
         if (git("cat-file", "-e", `${sha}^{commit}`) === null) { fail("evidence", e.id, "trust", "commit_missing", `evidence ${e.id}: commit ${sha} does not exist`); return false; }
         if (git("merge-base", "--is-ancestor", sha, head) === null) { fail("evidence", e.id, "trust", "commit_unreachable", `evidence ${e.id}: commit ${sha} is not reachable from head_sha`); return false; }
-        if (!authoredBySubject(sha)) { fail("evidence", e.id, "trust", "commit_not_subject", `evidence ${e.id}: commit ${sha} is not authored by the subject`); return false; }
+        const [day, email] = (git("log", "-1", "--format=%as%x1f%ae", sha) ?? "").trim().split("\x1f");
+        if (!inWindow(day)) {
+          fail("evidence", e.id, "trust", "commit_before_window", `evidence ${e.id}: commit ${sha} predates ${since}`);
+          return false;
+        }
+        if (!isSubject(email, identities)) { fail("evidence", e.id, "trust", "commit_not_subject", `evidence ${e.id}: commit ${sha} is not authored by the subject`); return false; }
         return true;
       };
 
@@ -316,10 +325,19 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
             const [a, b, ...rest] = e.ref.split("..");
             if (!a || !b || rest.length) { fail("evidence", e.id, "trust", "range_malformed", `evidence ${e.id}: commit_range ref must be <sha>..<sha>`); break; }
             if (!(checkCommit(e, a) && checkCommit(e, b))) break;
-            const count = Number(git("rev-list", "--count", `${a}..${b}`)?.trim() ?? "0");
+            if (git("merge-base", "--is-ancestor", a, b) === null) {
+              fail("evidence", e.id, "trust", "range_unrelated", `evidence ${e.id}: range start must be an ancestor of its end`);
+              break;
+            }
+            const rows = (git("log", "--format=%as%x1f%ae", e.ref) ?? "").split("\n").filter(Boolean);
+            if (rows.some((row) => !inWindow(row.slice(0, 10)))) {
+              fail("evidence", e.id, "trust", "range_before_window", `evidence ${e.id}: range includes commits before ${since}`);
+              break;
+            }
+            const count = rows.length;
             if (count === 0) fail("evidence", e.id, "trust", "range_empty", `evidence ${e.id}: range ${e.ref} contains no commits`);
             else gitResolved++;
-            link2Context.set(e.id, { shas: [a, b], rangeCount: count, prNumber: null, rangeRef: `${a}..${b}` });
+            link2Context.set(e.id, { shas: [b], rangeCount: count, prNumber: null, rangeEmails: rows.map((row) => row.split("\x1f")[1]) });
             break;
           }
           case "file":
@@ -328,39 +346,38 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
           case "document":
           case "asset": {
             if (!isValidPathRef(e.ref)) break; // already reported as ref_invalid above
-            if (git("cat-file", "-e", `${head}:${e.ref}`) === null) { fail("evidence", e.id, "trust", "path_missing", `evidence ${e.id}: path ${e.ref} does not exist at head_sha`); break; }
-            // Every author who ever touched the path, not git's own --author pattern
-            // (a substring/regex match on "Name <email>") — isSubject decides, in JS,
-            // against the exact raw email.
-            const touchAuthors = (git("log", "--format=%ae", head, "--", e.ref) ?? "").split("\n").filter(Boolean);
-            if (!touchAuthors.some((email) => isSubject(email, identities))) { fail("evidence", e.id, "trust", "path_not_touched", `evidence ${e.id}: the subject never touched ${e.ref}`); break; }
-            gitResolved++;
+            const kind = git("cat-file", "-t", `${head}:${e.ref}`)?.trim();
+            if (!kind) fail("evidence", e.id, "trust", "path_missing", `evidence ${e.id}: path ${e.ref} does not exist at head_sha`);
+            else if (kind !== (e.type === "directory" ? "tree" : "blob"))
+              fail("evidence", e.id, "trust", "path_type", `evidence ${e.id}: ${e.ref} is a ${kind}, incompatible with ${e.type}`);
+            // pathFacts checks the touch and computes ownership in one traversal.
             break;
           }
           case "pull_request": {
             const m = e.ref.match(/^#(\d+)$/);
             if (!m) { fail("evidence", e.id, "trust", "pr_ref_malformed", `evidence ${e.id}: pull_request ref must look like #142`); break; }
             const n = m[1];
-            const out = git("log", head, "-F", "-i", `--grep=(#${n})`, `--grep=Merge pull request #${n} from`, "--format=%H%x1f%ae%x1f%P%x1f%s") ?? "";
+            const out = git("log", head, "-F", "-i", `--grep=(#${n})`, `--grep=Merge pull request #${n} from`, "--format=%H%x1f%ae%x1f%P%x1f%as%x1f%s") ?? "";
             const hits = out.split("\n").filter(Boolean).map((l) => l.split("\x1f"))
-              .filter(([, , , subject]) => new RegExp(`\\(#${n}\\)\\s*$`).test(subject) || new RegExp(`^Merge pull request #${n}\\b`).test(subject));
+              .filter(([, , , day]) => inWindow(day))
+              .filter(([, , , , subject]) => new RegExp(`\\(#${n}\\)\\s*$`).test(subject) || new RegExp(`^Merge pull request #${n}\\b`).test(subject));
             if (hits.length === 0) { fail("evidence", e.id, "trust", "pr_not_found", `evidence ${e.id}: no commit for pull request #${n} is reachable from head_sha`); break; }
-            const owned = hits.some(([sha, email, parents]) => {
+            const owned = hits.filter(([, email, parents]) => {
               if (isSubject(email, identities)) return true;
               const p = parents.split(" ");
               if (p.length < 2) return false;
-              const authors = (git("log", "--format=%ae", `${p[0]}..${p[1]}`) ?? "").split("\n").filter(Boolean);
-              return authors.some((em) => isSubject(em, identities));
+              const authors = (git("log", "--format=%as%x1f%ae", `${p[0]}..${p[1]}`) ?? "").split("\n").filter(Boolean);
+              return authors.some((row) => inWindow(row.slice(0, 10)) && isSubject(row.split("\x1f")[1], identities));
             });
-            if (!owned) { fail("evidence", e.id, "trust", "pr_not_subject", `evidence ${e.id}: pull request #${n} carries no commit by the subject`); break; }
+            if (!owned.length) { fail("evidence", e.id, "trust", "pr_not_subject", `evidence ${e.id}: pull request #${n} carries no commit by the subject`); break; }
             gitResolved++;
-            link2Context.set(e.id, { shas: hits.map(([sha]) => sha), rangeCount: null, prNumber: Number(n), prHits: hits });
+            link2Context.set(e.id, { shas: owned.filter(([, email]) => isSubject(email, identities)).map(([sha]) => sha), rangeCount: null, prNumber: Number(n), prHits: owned });
             break;
           }
           case "metric":
           case "pattern":
             if (!/^[a-z0-9_]+$/.test(e.ref)) fail("evidence", e.id, "hygiene", "metric_ref_format", `evidence ${e.id}: ${e.type} ref must be snake_case (got ${e.ref})`);
-            if (!/\d/.test(e.description)) fail("evidence", e.id, "hygiene", "metric_description_no_digit", `evidence ${e.id}: a ${e.type} description must state the number it measures`);
+            if (!readNumbers(e.description).length) fail("evidence", e.id, "hygiene", "metric_description_no_digit", `evidence ${e.id}: a ${e.type} description must state the number it measures`);
             gitSkipped++;
             break;
         }
@@ -377,12 +394,12 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
         const [name, email] = line.split("\t");
         if (!name || !email) continue;
         if (isSubject(email, identities)) continue;
-        if (/\[bot\]$/i.test(name) || /^(github|github actions|dependabot|renovate|copilot|claude|codex|cursor)\b/i.test(name)) continue;
-        contributors.set(lower(email), lower(name));
+        if (/\[bot\]$/i.test(name) || /^(github|github actions|dependabot|renovate|copilot|codex|cursor)$/i.test(name)) continue;
+        contributors.set(line, [lower(email), lower(name)]);
       }
       for (const [where, text] of narrative) {
         const t = lower(text);
-        for (const [email, name] of contributors) {
+        for (const [email, name] of contributors.values()) {
           if (t.includes(email)) fail("document", null, "hygiene", "narrative_other_contributor_email", `${where}: names another contributor's email`);
           const tokens = name.split(/\s+/).filter(Boolean);
           const fullName = tokens.length >= 2 || name.length >= 6;
@@ -456,8 +473,8 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
       let facts = new Map();
       let ownershipByPath = new Map();
       try {
-        facts = commitFacts(repo, [...allShas]);
-        ownershipByPath = pathFacts(repo, head, pathRefs, identities);
+        facts = commitFacts(repo, [...allShas], { attrSource: head });
+        ownershipByPath = pathFacts(repo, head, pathRefs, identities, since);
       } catch (e) {
         fail("document", null, "trust", "link2_facts_error", `commit and path facts could not be gathered: ${e.message}`);
       }
@@ -466,6 +483,9 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
         if (PATH_REF_TYPES.has(e.type) && isValidPathRef(e.ref)) {
           const o = ownershipByPath.get(e.ref);
           if (o) ownership.set(e.id, o);
+          if (!o?.subject_commits) {
+            fail("evidence", e.id, "trust", "path_not_touched", `evidence ${e.id}: the subject never touched ${e.ref} in a non-merge commit${since ? " since " + since : ""}`);
+          } else gitResolved++;
         }
       }
       // A range's or PR's ownership walks every commit in it, not just the endpoints/hit
@@ -475,8 +495,8 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
       for (const e of doc.evidence) {
         const ctx = link2Context.get(e.id);
         if (!ctx) continue;
-        if (e.type === "commit_range" && ctx.rangeRef) {
-          const emails = (git("log", "--format=%ae", ctx.rangeRef) ?? "").split("\n").filter(Boolean);
+        if (e.type === "commit_range" && ctx.rangeEmails) {
+          const emails = ctx.rangeEmails;
           const mine = emails.filter((em) => isSubject(em, identities)).length;
           const others = new Set(emails.filter((em) => !isSubject(em, identities)).map(asciiLower));
           ownership.set(e.id, { blame_share: null, subject_commits: mine, total_commits: emails.length, other_identities: others.size });
@@ -523,8 +543,10 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
         const { numbers, unusedMeasures } = classifyNumbers(e.description, { measures, subjects, stats, rangeCount: ctx.rangeCount, prNumber: ctx.prNumber });
         for (const n of numbers) {
           if (n.class === "rederived") numbersRederived++;
-          else if (n.class === "self_reported") numbersSelfReported++;
-          else {
+          else if (n.class === "self_reported") {
+            numbersSelfReported++;
+            note("self_reported", `evidence ${e.id}: "${n.raw}" is self-reported in a commit subject. Check the underlying result separately.`);
+          } else {
             numbersUnbacked++;
             fail("evidence", e.id, "trust", "number_underived", `evidence ${e.id}: "${n.raw}" in the description does not re-derive from the repository`);
           }
@@ -537,7 +559,7 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
       // must be backed by at least half the cited evidence's ownership share; words git
       // has no way to check at all (leadership, mentoring) get a warning of their own.
       for (const c of doc.claims) {
-        const text = lower(c.claim ?? "");
+        const text = lower([c.claim, c.short].join(" "));
         const exclusivityHit = findWordHit(text, EXCLUSIVITY_WORDS);
         if (exclusivityHit) {
           const ownerships = c.evidence_refs.map((ref) => ownership.get(ref)).filter(Boolean);

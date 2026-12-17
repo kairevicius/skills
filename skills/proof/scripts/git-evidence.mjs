@@ -3,16 +3,16 @@
 // Usage: git-evidence.mjs [--repo <path>] [--rev <rev>] [--author <email>]...
 //                          [--since <YYYY-MM-DD>] [--as-of <iso>] [--scope <glob>]...
 //                          [--blame-top N] [--blame <path>]... [--redacted]
-//                          [--check-remote] [--json <path>] [--print] [--help]
+//                          [--check-remote] [--json <path>] [--draft] [--print] [--help]
 //        git-evidence.mjs --repo <path> --discover <text>
 //   --author repeats to OR-match several identities (e.g. two emails for one person).
 //   --author must be an exact email — use --discover first to find one.
 //   default author: git config user.email in --repo.
 // Exit codes: 0 ok, 2 bad --since, 3 zero authored commits, 4 shallow clone,
 //             5 rev does not resolve, 1 other.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { collect, EvidenceError, runGit, tryGit, asciiLower } from "./lib/evidence.mjs";
+import { collect, EvidenceError, runGit, tryGit, asciiLower, resolveRevision, validateSince, PROOF_VERSION } from "./lib/evidence.mjs";
 
 const HELP = `usage: git-evidence.mjs [options]
        git-evidence.mjs --repo <path> --discover <text>
@@ -26,7 +26,7 @@ const HELP = `usage: git-evidence.mjs [options]
                         config user.email). NOT a name or a substring pattern —
                         run --discover first to find the exact email(s) to use.
   --discover <text>    print every distinct "name <email>" identity in the
-                        repository's whole history whose name or email contains
+                        selected revision and date window whose name or email contains
                         <text> (case-insensitive substring), with commit counts,
                         then exit. Use this to find the exact --author value.
   --since <YYYY-MM-DD> only count commits on or after this date
@@ -40,6 +40,9 @@ const HELP = `usage: git-evidence.mjs [options]
                         timeout) and warn if head_sha is on no refs/remotes/*
                         ref. Off by default: this is a network call.
   --json <path>        where to write evidence.json (default: <repo>/proof/evidence.json)
+  --draft              start a new proof.json beside evidence.json with measured
+                        fields only. Refuses existing reports or evidence. New default
+                        proof/ directories ignore the generated files in Git.
   --print              also print a human-readable summary to stdout
   --help               show this help and exit
 
@@ -92,6 +95,9 @@ function parseArgs(argv) {
       case "--json":
         opts.json = next();
         break;
+      case "--draft":
+        opts.draft = true;
+        break;
       case "--print":
         opts.print = true;
         break;
@@ -110,13 +116,15 @@ function parseArgs(argv) {
 // substring over the whole history's "name <email>" pairs) — the one place in
 // this CLI a fuzzy match is correct, precisely because its job is to hand back
 // the exact --author value the rest of the tool then matches byte-for-byte.
-function discover(repo, text) {
-  const raw = runGit(repo, ["log", "--format=%an%x1f%ae"]);
+function discover(repo, text, { rev, since }) {
+  if (since !== undefined) validateSince(since);
+  const raw = runGit(repo, ["log", "--no-merges", "--format=%as%x1f%an%x1f%ae", resolveRevision(repo, rev)]);
   const needle = asciiLower(text);
   const counts = new Map();
   for (const line of raw.split("\n")) {
     if (!line) continue;
-    const [name, email] = line.split("\x1f");
+    const [day, name, email] = line.split("\x1f");
+    if (since && day < since) continue;
     const identity = `${name} <${email}>`;
     if (!asciiLower(identity).includes(needle)) continue;
     counts.set(identity, (counts.get(identity) ?? 0) + 1);
@@ -253,6 +261,27 @@ function printHumanSummary(ev) {
   console.log(lines.join("\n"));
 }
 
+// A draft deliberately fails validation until a writer supplies the project,
+// claims, evidence and gaps. No commit messages enter the report automatically.
+function startDraft(ev, redacted) {
+  const { first_authored_commit, last_authored_commit, ...summary } = ev.summary;
+  const { name, remote, first_commit } = ev.repo;
+  const rows = ev.subject.identities;
+  const identities = [...new Set(rows.map((row) => asciiLower(row.email)))];
+  return {
+    proof_version: PROOF_VERSION,
+    subject: { name: rows[0].name, identities },
+    repository: {
+      name, remote, redacted, head_sha: ev.head_sha, analyzed_at: ev.analyzed_at,
+      first_authored_commit, last_authored_commit, context: ev.context,
+      project: { first_commit, description: "" },
+    },
+    summary,
+    skills: [], claims: [], evidence: [], gaps: [],
+    provenance: { generator: ev.generated_by, environment: ev.environment },
+  };
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -263,8 +292,17 @@ function main() {
   const repo = args.repo ? path.resolve(args.repo) : process.cwd();
 
   if (args.discover !== undefined) {
-    discover(repo, args.discover);
+    discover(repo, args.discover, args);
     return;
+  }
+
+  const jsonPath = args.json ? path.resolve(args.json) : path.join(repo, "proof", "evidence.json");
+  const out = path.dirname(jsonPath);
+  const draftPath = path.join(out, "proof.json");
+  const reports = ["proof.json", "proof.md", "proof.html"];
+  if (args.draft && (reports.includes(path.basename(jsonPath)) || existsSync(jsonPath) ||
+      reports.some((name) => existsSync(path.join(out, name))))) {
+    throw new EvidenceError("Use --json <new-directory>/evidence.json. A draft needs fresh paths for evidence and reports.");
   }
 
   const evidence = collect({
@@ -281,9 +319,18 @@ function main() {
 
   if (args.checkRemote) checkRemote(repo, evidence);
 
-  const jsonPath = args.json ? path.resolve(args.json) : path.join(repo, "proof", "evidence.json");
-  mkdirSync(path.dirname(jsonPath), { recursive: true });
-  writeFileSync(jsonPath, JSON.stringify(evidence, null, 2) + "\n");
+  const created = mkdirSync(out, { recursive: true, mode: 0o700 });
+  if (args.draft) {
+    // Limit the ignore rules to our own newly created default directory.
+    // Never edit the repository's config or an existing .gitignore.
+    if (created && out === path.join(repo, "proof") && path.basename(jsonPath) === "evidence.json") {
+      const ignore = [".gitignore", "evidence.json", ...reports].map((name) => "/" + name);
+      writeFileSync(path.join(out, ".gitignore"), ignore.join("\n") + "\n", { flag: "wx" });
+    }
+    writeFileSync(draftPath, JSON.stringify(startDraft(evidence, !!args.redacted), null, 2) + "\n", { flag: "wx", mode: 0o600 });
+    console.error(`started ${draftPath} — review the subject and complete the project, claims, evidence, skills and gaps`);
+  }
+  writeFileSync(jsonPath, JSON.stringify(evidence, null, 2) + "\n", { flag: args.draft ? "wx" : "w", mode: 0o600 });
 
   if (args.print) {
     printHumanSummary(evidence);

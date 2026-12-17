@@ -25,21 +25,27 @@ if (args.includes("--help") || args.includes("-h")) {
   console.log(USAGE);
   process.exit(0);
 }
-const flag = (name) => args.includes(name);
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
-};
-const positional = args.filter((a, i) => !a.startsWith("--") && !["--rendered", "--repo"].includes(args[i - 1]));
-const file = positional[0];
-const gitMode = flag("--git");
-const renderedDir = option("--rendered");
-const repo = path.resolve(option("--repo") ?? process.cwd());
-
-if (!file) {
-  console.error(USAGE);
+function usageError(message) {
+  console.error(`${message}\n${USAGE}`);
   process.exit(2);
 }
+
+let file, renderedDir, repoPath;
+let gitMode = false;
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (arg === "--git") gitMode = true;
+  else if (arg === "--repo" || arg === "--rendered") {
+    const value = args[++i];
+    if (!value || value.startsWith("-")) usageError(`${arg} needs a directory`);
+    if (arg === "--repo") repoPath = value;
+    else renderedDir = value;
+  } else if (arg.startsWith("-") || file) usageError(`Unexpected argument: ${arg}`);
+  else file = arg;
+}
+if (!file) usageError("Missing proof.json");
+if (repoPath && !gitMode && !renderedDir) usageError("Use --git to check against --repo");
+const repo = path.resolve(repoPath ?? process.cwd());
 
 let doc;
 try {
@@ -103,5 +109,6 @@ if (gitMode)
     `summary re-derived: ${stats.summaryRederived ? "match" : "not checked"}`,
     `numbers: ${stats.numbersRederived} re-derived, ${stats.numbersSelfReported} self-reported`,
   );
+else parts.push("document only, Git history unchecked");
 if (renderedDir) parts.push(`rendered: ${renderedMatch ? "match" : "mismatch"}`);
 console.log(`PASS: ${parts.join(", ")}`);
