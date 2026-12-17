@@ -154,7 +154,7 @@ No participant results are claimed or supplied.
 
 ## Cases in the write-up
 
-Each case is a section of [the write-up](https://kairevicius.github.io/skills/optical-balance/write-up.html), with its measured values in the figures and the text:
+Each case is a section of [the write-up](https://kairevicius.com/blog/optical-balance), with its measured values in the figures and the text:
 
 | case | what it shows |
 |---|---|

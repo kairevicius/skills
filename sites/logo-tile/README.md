@@ -1,8 +1,8 @@
-# Logo tile site
+# Logo tile fixtures
 
 A landing page and a write-up for the logo-tile skill.
 
-[Site](https://kairevicius.github.io/skills/logo-tile/) · [Skill](../../skills/logo-tile/SKILL.md)
+[Blog post](https://kairevicius.com/blog/logo-tile) · [Skill](../../skills/logo-tile/SKILL.md)
 
 ## Build and check
 

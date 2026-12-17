@@ -1,8 +1,8 @@
-# Proof site
+# Proof fixtures
 
 An introduction to generating evidence from git history and checking it against a repository.
 
-[Site](https://kairevicius.github.io/skills/proof/) · [Skill](../../skills/proof/SKILL.md)
+[Blog post](https://kairevicius.com/blog/proof) · [Skill](../../skills/proof/SKILL.md)
 
 ## Build and check
 
@@ -22,7 +22,7 @@ Only the skill folder installs; this site's sources stay in the repository.
 
 ## Reproduce the sample report
 
-The [preview](https://kairevicius.github.io/skills/proof/#example) uses the same fictional designer as the [blog post](https://kairevicius.com/blog/proof#example).
+The [blog preview](https://kairevicius.com/blog/proof#example) uses this fictional design report.
 The site build validates [proof.json](proof.json) and uses the skill renderer for both HTML and Markdown.
 To check the counts, citations and rendered files from the repository root, run
 

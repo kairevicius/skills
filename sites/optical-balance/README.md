@@ -1,8 +1,8 @@
-# Optical balance site
+# Optical balance fixtures
 
 Measured examples, a write-up, and an interactive alignment demo for the optical-balance skill.
 
-[Site](https://kairevicius.github.io/skills/optical-balance/) · [Skill](../../skills/optical-balance/SKILL.md)
+[Blog post](https://kairevicius.com/blog/optical-balance) · [Skill](../../skills/optical-balance/SKILL.md)
 
 ## Build and check
 
