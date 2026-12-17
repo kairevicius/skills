@@ -40,7 +40,6 @@ function frontmatter(text) {
 }
 
 const readme = read("README.md");
-const siteIndex = read("sites/index.html");
 const blocks = installBlocks();
 
 if (!blocks["whole-set"] || !blocks["one-skill"]) fail(".agents/install-block.md needs the canonical blocks \"whole-set\" and \"one-skill\"");
@@ -50,7 +49,6 @@ else {
     if (!lines.includes(blocks["whole-set"])) fail(`README.md must contain the whole-set install command on its own line: ${blocks["whole-set"]}`);
     const oneSkill = new RegExp(`^${escapeRegExp(blocks["one-skill"]).replace("<skill>", "[a-z0-9-]+")}$`);
     if (!lines.some((l) => oneSkill.test(l))) fail(`README.md must contain the one-skill install command on its own line, in the form: ${blocks["one-skill"]}`);
-    if (!siteIndex.includes(blocks["whole-set"])) fail(`sites/index.html must show the whole-set install command: ${blocks["whole-set"]}`);
 }
 
 const skillDirs = readdirSync(join(ROOT, "skills")).filter((name) => statSync(join(ROOT, "skills", name)).isDirectory());
@@ -82,7 +80,6 @@ for (const name of skillDirs) {
     }
 
     if (!readme.includes(`[${name}](./skills/${name}/SKILL.md)`)) fail(`README.md: the Reference list must link ${name} to ./skills/${name}/SKILL.md`);
-    if (!siteIndex.includes(name)) fail(`sites/index.html must list ${name}`);
 
     // The skill must read the same for every agent: no one harness's install path or flag.
     for (const file of readdirSync(join(ROOT, dir)).filter((f) => f.endsWith(".md"))) {

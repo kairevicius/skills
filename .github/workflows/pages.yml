@@ -51,18 +51,11 @@ jobs:
         working-directory: skills/proof/scripts
         run: npm ci && npm test
       - name: Check colour-logo snapshots
-        run: node sites/optical-balance/colour-test.mjs
-      - name: Build local measurement previews
-        run: |
-          node sites/optical-balance/build-docs.mjs
-          node sites/logo-tile/build-docs.mjs
-          node sites/build-docs.mjs
-      - name: Test the optical-balance site in Chromium
-        run: node sites/optical-balance/browser-test.mjs
-      - name: Smoke-check every page
-        run: node scripts/site-smoke.mjs
+        run: node tests/optical-balance/colour-test.mjs
       - name: Generate redirects to the portfolio
-        run: node sites/build-redirects.mjs
+        run: node scripts/build-redirects.mjs
+      - name: Test the sample report and redirects in Chromium
+        run: node --test tests/browser.test.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

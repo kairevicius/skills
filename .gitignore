@@ -1,7 +1,3 @@
 .DS_Store
 node_modules/
-_site/
 _redirects/
-
-# Built by sites/<name>/build-docs.mjs; the Pages workflow rebuilds them.
-sites/*/dist/

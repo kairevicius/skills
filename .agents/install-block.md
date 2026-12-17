@@ -1,6 +1,6 @@
 # The canonical install block
 
-One install story, one wording. `README.md` and every site page use these blocks and nothing else. Change them here first. The site builds read this file, and `scripts/check-repo.mjs` checks `README.md` against it.
+Keep install wording here. `scripts/check-repo.mjs` checks the commands in `README.md` against these blocks.
 
 The commands name no agent. The skills CLI asks which agents to install for, and it supports Claude Code, Codex, Cursor, OpenCode, Gemini CLI, and many more.
 

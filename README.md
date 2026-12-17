@@ -70,26 +70,31 @@ This starts a new `proof/proof.json` with the measured fields filled in. Follow 
 
 ## Develop
 
-Read [AGENTS.md](AGENTS.md). Only `skills/<name>/` installs. The artwork, fixtures and local previews in `sites/` support the measurement tests.
+Read [AGENTS.md](AGENTS.md). Only `skills/<name>/` installs. Repository tests and larger fixtures live in `tests/`.
+
+Run these commands from the repository root with Node 22.20 or later and Git.
+If you already have Chromium, set `OPTICAL_CHROMIUM` to its executable and skip the browser download.
 
 ```bash
 node scripts/check-repo.mjs
 (cd skills/optical-balance/scripts && npm ci && npm test)
+(cd skills/optical-balance/scripts && npx playwright-core install chromium)
+(cd skills/optical-balance/scripts && npm run test:browser)
+export OPTICAL_ROOT="$PWD/skills/optical-balance"
 (cd skills/logo-tile/scripts && npm ci && npm test)
 (cd skills/proof/scripts && npm ci && npm test)
-node sites/optical-balance/build-docs.mjs
-node sites/logo-tile/build-docs.mjs
-node sites/build-docs.mjs
-node scripts/site-smoke.mjs
-node sites/build-redirects.mjs
+node tests/optical-balance/colour-test.mjs
+node scripts/build-redirects.mjs
+node --test tests/browser.test.mjs
 ```
 
-Smoke checks require Playwright's Chromium, installed with `npx playwright-core install chromium` from `skills/optical-balance/scripts`.
-Set `OPTICAL_CHROMIUM` to use another Chromium executable. The portfolio hosts the public guides. GitHub Pages publishes only the redirects built by `node sites/build-redirects.mjs`. The local `_site/` preview stays out of that deployment.
+The browser tests check the [sample report](tests/proof/proof.json) against a fresh Git fixture and exercise the redirects offline.
+[Proof evaluations](tests/proof/evals.json) contain the prompts and expected results for manual agent comparisons.
+
+The [portfolio](https://kairevicius.com/skills) hosts the guides. GitHub Pages publishes only `_redirects/`.
+Edit [the redirect generator](scripts/build-redirects.mjs) to change a legacy URL.
 
 ## License
 
 [MIT](LICENSE). Brand logos are their owners' trademarks and appear as test material.
 [Bootstrap Icons](https://icons.getbootstrap.com/) fixtures use the MIT license.
-Vermeer's *Girl with a Pearl Earring* is in the public domain.
-The reel's button label is set in [Geist](https://vercel.com/font) under the SIL Open Font License 1.1.

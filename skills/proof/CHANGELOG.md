@@ -194,7 +194,7 @@ Skill
 - The skill moves into the kairevicius/skills repository and follows its layout.
   The reference files are `VERIFY.md`, `HIRING.md` (formerly the README's hiring
   section), `ROLE-BASELINES.md`, `REPORT-TEMPLATE.md`, and `HTML-REPORT.md`. The
-  worked examples are in `fixtures/`, the evals are in `sites/proof/`, and
+  worked examples are in `fixtures/`, the evals are in `tests/proof/`, and
   `npm test` in `scripts/` runs the suite. `SKILL.md` drops `allowed-tools` and
   `argument-hint` and names no single agent's paths.
 
