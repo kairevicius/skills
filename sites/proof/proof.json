@@ -1,0 +1,175 @@
+{
+  "proof_version": "0.3.1",
+  "subject": {
+    "name": "Dana Example",
+    "identities": [
+      "dana@example.design"
+    ],
+    "role_family": "design",
+    "headline": "Designer who defined a color palette, applied it to an SVG mark and documented a button in Storybook."
+  },
+  "repository": {
+    "name": null,
+    "remote": null,
+    "redacted": true,
+    "head_sha": "48bd5f1f459bf8955951f1f5e6ca1555f6f12d95",
+    "analyzed_at": "2026-12-17T13:08:21.843Z",
+    "first_authored_commit": "2026-05-01",
+    "last_authored_commit": "2026-05-02",
+    "context": {
+      "total_commits": 5,
+      "total_authors": 2,
+      "subject_rank": 1,
+      "since": null
+    },
+    "project": {
+      "first_commit": "2026-05-01",
+      "description": "This fictional design system includes a CSS palette, a vector mark, a Storybook example and draft usage notes."
+    }
+  },
+  "summary": {
+    "authored_commits": 4,
+    "lines_added": 26,
+    "lines_removed": 0,
+    "files_touched": 5,
+    "active_days": 2,
+    "span_days": 1,
+    "ai_coauthored_commits": 0,
+    "ai_assisted_commit_share": 0,
+    "test_touches": 0,
+    "test_files": 0,
+    "recent_commits_90d": 0,
+    "activity_by_month": [
+      {
+        "month": "2026-05",
+        "commits": 4
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "Color and visual assets",
+      "level": "moderate",
+      "score": 0.6,
+      "claim_refs": [
+        "c1",
+        "c2"
+      ]
+    },
+    {
+      "name": "Component documentation",
+      "level": "moderate",
+      "score": 0.5,
+      "claim_refs": [
+        "c3"
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "id": "c1",
+      "claim": "Defined CSS custom properties for primary, secondary, background and text colors.",
+      "category": "design",
+      "confidence": 0.6,
+      "authorship": "unknown",
+      "evidence_refs": [
+        "e1",
+        "e2"
+      ]
+    },
+    {
+      "id": "c2",
+      "claim": "Added an SVG mark whose fill and stroke match the primary and background colors in the palette.",
+      "category": "design",
+      "confidence": 0.6,
+      "authorship": "unknown",
+      "evidence_refs": [
+        "e2",
+        "e3",
+        "e4"
+      ]
+    },
+    {
+      "id": "c3",
+      "claim": "Documented the primary button variant and its label in a TypeScript Storybook story.",
+      "category": "documentation",
+      "confidence": 0.55,
+      "authorship": "unknown",
+      "evidence_refs": [
+        "e1",
+        "e5"
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "type": "commit",
+      "ref": "b218939082d58b20fa894c89b56da8c6010ac27c",
+      "description": "Dana added the color palette and button story in the same commit."
+    },
+    {
+      "id": "e2",
+      "type": "file",
+      "ref": "tokens/colors.css",
+      "description": "The root selector assigns each color a name based on its role. Compare the primary and background values with the SVG."
+    },
+    {
+      "id": "e3",
+      "type": "commit",
+      "ref": "2a32feb999adead0bb79617bfd91ca04733567c1",
+      "description": "Dana added the vector mark after defining the palette."
+    },
+    {
+      "id": "e4",
+      "type": "asset",
+      "ref": "assets/logo.svg",
+      "description": "The fill and stroke use matching literal colors. Changes to the CSS variables would leave these values unchanged."
+    },
+    {
+      "id": "e5",
+      "type": "file",
+      "ref": "components/button.stories.tsx",
+      "description": "The story imports the button and specifies the primary variant with the label “Click me”."
+    }
+  ],
+  "gaps": [
+    "The story imports a button that is missing from this repository. The example alone cannot show how the button responds to a keyboard.",
+    "The SVG uses fixed colors. Changing the CSS palette would leave the mark unchanged.",
+    "The design notes contain no guidance on when to use the primary button."
+  ],
+  "provenance": {
+    "generator": "proof-skill/0.3.1",
+    "environment": {
+      "git": "2.54.0 (Apple Git-157)",
+      "node": "v24.13.0"
+    },
+    "notes": "Fictional example generated from the Proof design test repository. The file count includes both paths of a renamed document."
+  },
+  "stack": [
+    {
+      "name": "CSS",
+      "evidence_refs": [
+        "e2"
+      ]
+    },
+    {
+      "name": "SVG",
+      "evidence_refs": [
+        "e4"
+      ]
+    },
+    {
+      "name": "Storybook",
+      "evidence_refs": [
+        "e5"
+      ]
+    },
+    {
+      "name": "TypeScript",
+      "evidence_refs": [
+        "e5"
+      ]
+    }
+  ]
+}

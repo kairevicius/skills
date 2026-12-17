@@ -1,9 +1,7 @@
 import { mkdirSync, writeFileSync, cpSync } from 'node:fs';
-import { sitePage } from './site.mjs';
+import { document, sitePage } from './site.mjs';
+import './proof/build-docs.mjs';
 import { installCommand } from './optical-balance/page-parts.mjs';
-
-const document = (title, description, content) => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#fafafa"><title>${title}</title><meta name="description" content="${description}"></head><body><main>${content}</main></body></html>`;
 
 const home = sitePage(document('Skills · Measure and verify', 'Agent skills for optical balance and evidence from git history.', `
 <h1>Skills <span class="subtitle">· for agents that measure and verify</span></h1>
@@ -36,35 +34,6 @@ Use proof to turn my work in this repository into evidence.</code></pre>
 <p><a href="optical-balance/write-up.html">The box is not the ink</a> walks through the optical measurements. The <a href="optical-balance/demo.html">live demo</a> lets you compare the alignment rules.</p>
 <footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
 `), 'home');
-
-const proof = sitePage(document('Proof · Claims a reader can check', 'Turn git history into a report whose claims cite commits and files.', `
-<h1>Proof <span class="subtitle">· an agent skill</span></h1>
-<p>Turn your work in a repository into <em>claims a reader can check</em>.</p>
-<p class="meta"><span>Generate · Check</span><a href="#install">Install ↓</a><a href="https://github.com/kairevicius/skills/tree/main/skills/proof">Skill source ↗</a></p>
-<h2>What it does</h2>
-<p>A CV names a skill. A proof points to the commits and files that show it. The agent extracts one person's work, writes evidence-backed claims, and renders Markdown and HTML reports.</p>
-<p>For example, “Added a regression test for duplicate invoices on retry” points a reader to the fix and the test. A reader can inspect both and decide whether the claim holds.</p>
-<p class="editorial">Every claim has a reference. Every gap stays visible.</p>
-<h2>Generate a proof</h2>
-<p>Ask your agent:</p>
-<pre class="prompt"><code>Use proof to turn my work in this repository into evidence.
-My author email is me@example.com.
-Write the gaps as well as the claims.</code></pre>
-<p>The skill extracts git evidence, guides the agent's judgment, validates the claims, and renders <code>proof.md</code> and <code>proof.html</code>. Reports contain no source code.</p>
-<h2>Check a received proof</h2>
-<pre class="prompt"><code>Use proof to check this proof.json against my clone of the repository.</code></pre>
-<p>With <code>--git</code>, the validator checks the cited changes and counts against your clone. It flags figures found only in commit titles as self-reported. A passing check cannot establish identity or prove a business result.</p>
-<h2 id="install">Install</h2>
-<pre><code>${installCommand('one-skill', 'proof')}</code></pre>
-<p>The skill needs git and Node. Its scripts have no dependencies.</p>
-<p>Set <code>SKILL_ROOT</code> to the installed proof folder. Run the commands from the target repository.</p>
-<pre><code>node "$SKILL_ROOT/scripts/git-evidence.mjs" --draft --print --author me@example.com</code></pre>
-<p>This creates <code>proof/evidence.json</code> and a draft <code>proof/proof.json</code> with measured fields filled in. Follow <a href="https://github.com/kairevicius/skills/blob/main/skills/proof/SKILL.md">SKILL.md</a> to write, validate, and render the proof.</p>
-<h2>Limits</h2>
-<p>Proof can cite design assets, documentation and tests in Git. It cannot see work outside the selected history.</p>
-<p>Keep the raw evidence local. Redaction hides the repository and profile links. Paths and commit hashes remain visible, and the JSON includes author emails.</p>
-<footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
-`), 'proof');
 
 const characterSheet = sitePage(document('Character sheet · One person, thirteen views', 'Turn photos of a real person into 13 matching studio views for a film cast.', `
 <h1>Character sheet <span class="subtitle">· an agent skill</span></h1>
@@ -107,9 +76,7 @@ const softCad = sitePage(document('Soft CAD objects · One look for every object
 <footer><p>MIT · <a href="https://github.com/kairevicius/skills/blob/main/LICENSE">License</a> · <a href="https://github.com/kairevicius/skills">GitHub</a></p></footer>
 `), 'soft-cad-objects');
 
-mkdirSync(new URL('./proof/dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./index.html', import.meta.url), home);
-writeFileSync(new URL('./proof/dist/index.html', import.meta.url), proof);
 mkdirSync(new URL('./character-sheet/dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./character-sheet/dist/index.html', import.meta.url), characterSheet);
 mkdirSync(new URL('./soft-cad-objects/dist/', import.meta.url), { recursive: true });
