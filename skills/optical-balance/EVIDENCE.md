@@ -1,6 +1,6 @@
 # Evidence
 
-Each result in this file comes with the command that reproduces it. Run the commands from the skill folder, after `npm ci` in `scripts/`. The logo examples use files from the repository's `sites/optical-balance/sources`, so clone the repository to rerun them. The worked examples, the calibration, and the validation were rerun in November 2026 with sharp 0.35.5. The colour review at the end names the figures that cannot be rerun here. If a rerun gives a different output, the rerun is correct, and this file needs an update.
+Each result in this file comes with the command that reproduces it. Run the commands from the skill folder, after `npm ci` in `scripts/`. The logo examples use files from the repository's `tests/optical-balance/sources`, so clone the repository to rerun them. The worked examples, the calibration, and the validation were rerun in November 2026 with sharp 0.35.5. The colour review at the end names the figures that cannot be rerun here. If a rerun gives a different output, the rerun is correct, and this file needs an update.
 
 ## Open navigation chevrons
 
@@ -33,7 +33,7 @@ These results measure agreement with the chosen target. They cannot establish a 
 ## Worked example: the Amazon wordmark on a tile
 
 ```
-node scripts/optical.mjs tile ../../sites/optical-balance/sources/amazon.svg --out amazon-tile.png
+node scripts/optical.mjs tile ../../tests/optical-balance/sources/amazon.svg --out amazon-tile.png
 ```
 
 The script crops the mark to its ink, fits it into the art box of a 256px tile, and measures it against white. Then it places the mark and measures the baked tile again:
@@ -75,7 +75,7 @@ The baked tile reads more faint ink than the artwork, because its anti-aliased e
 ## Worked example: a nine-logo strip
 
 ```
-node scripts/optical.mjs equalize ../../sites/optical-balance/sources/{amazon,google,stripe,slack,shopify,apple,mastercard,netflix,airbnb}.svg --height 40
+node scripts/optical.mjs equalize ../../tests/optical-balance/sources/{amazon,google,stripe,slack,shopify,apple,mastercard,netflix,airbnb}.svg --height 40
 ```
 
 ```
@@ -186,8 +186,8 @@ The method started in September 2026 on a pipeline that bakes company logos into
 
 ## Colour review: main, first pass, final
 
-Run `node sites/optical-balance/colour-test.mjs` from the repository root for the final column.
-It checks all ten logos against `sites/optical-balance/colour-snapshots.json`.
+Run `node tests/optical-balance/colour-test.mjs` from the repository root for the final column.
+It checks all ten logos against `tests/optical-balance/colour-snapshots.json`.
 The review also used comparison scripts, their JSON outputs, and two contact sheets.
 Those files stayed in the review workspace and are not in this repository.
 Every figure marked *recorded* below comes from that run and cannot be rerun here.
@@ -238,7 +238,7 @@ The sheet is not in this repository, so these observations are recorded.
 Inspection found no extra horizontal symmetry defect. It does not replace independent human preference testing.
 
 The same Vermeer frame input was also compared against main and the first pass.
-The input was the widened photo that the site build makes, not the source file. These figures are recorded.
+The review used a widened copy of the painting. These figures are recorded.
 Its ink box was 1779×1496 on main and final, versus the erroneous 2780×1498 first-pass box.
 The final crop started at (1088,137), versus main's (1086,112), with the same 1348px side.
 The vertical crop change is intentional colour weighting and extent smoothing after background exclusion; it is not a bit-identical photo result.

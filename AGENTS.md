@@ -5,18 +5,18 @@ These rules are for any agent or person who changes this repository. Every agent
 ## Layout
 
 - `skills/<name>/` is the folder that the installer copies. Put only what the skill needs at run time in it: `SKILL.md`, reference files in UPPERCASE such as `METHOD.md`, `agents/openai.yaml`, `scripts/`, and small licensed `fixtures/`.
-- `sites/<name>/` holds local previews and larger sources for the tests. It never installs.
-- Public guides live on kairevicius.com. Only `_redirects/` from `sites/build-redirects.mjs` ships to GitHub Pages.
+- `tests/` holds repository integration tests, artwork and evaluation fixtures. It never installs.
+- Public guides live on kairevicius.com. Only `_redirects/` from `scripts/build-redirects.mjs` ships to GitHub Pages.
 - `.agents/install-block.md` holds the only install wording.
-- `scripts/check-repo.mjs` checks the structure. The Pages workflow runs it on every push.
+- `scripts/check-repo.mjs` checks the structure. The Pages workflow runs it on pushes to `main`.
 
 ## Every skill
 
 1. The folder name equals the `name` in the frontmatter.
 2. The `description` is in double quotes. An unquoted colon followed by a space makes the frontmatter invalid YAML, and the skills CLI then skips the skill without an error.
 3. `agents/openai.yaml` gives `interface.display_name` and `interface.short_description` for the Codex skill picker.
-4. `README.md` has a line in **Reference** that links the skill name to its `SKILL.md`, and `sites/index.html` lists the skill.
-5. Its tests run from its own `scripts` folder and need no file outside the skill folder.
+4. `README.md` has a line in **Reference** that links the skill name to its `SKILL.md`.
+5. Its unit tests run from its own `scripts` folder and need no file outside the skill folder.
 6. It works for any agent that reads skills. Name a harness only as an example, and never hard-code one harness's install path or flag.
 
 ## Invocation
@@ -32,16 +32,12 @@ When a skill needs another skill, write `Call the Skill tool with "<name>"`, one
 
 Use one skeleton: quoted triggers in the description, **Scope** ("It does ONE thing"), numbered **Hard rules**, a **Workflow** in phases, **Decision points**, **Verification gates**, **Known limits**, and **Files**. Load reference files on demand. Write plain sentences of 25 words or fewer, and use one term for each concept.
 
-Every number in a skill or on a site is a measurement, and it comes with the command that reproduces it. A site page is build output: change its generator, never the HTML.
+Every number in a skill is a measurement. Include the command that reproduces it. Edit redirects in `scripts/build-redirects.mjs`. The HTML in `_redirects/` is generated.
 
 ## Install wording
 
-Copy install commands from [.agents/install-block.md](.agents/install-block.md) without changes. The site generators read that file at build time.
+Copy install commands from [.agents/install-block.md](.agents/install-block.md) without changes.
 
 ## Before you push
 
-```bash
-node scripts/check-repo.mjs
-cd skills/<name>/scripts && npm ci && npm test
-node sites/<name>/build-docs.mjs
-```
+Run the [development checks](README.md#develop) from the repository root. They cover the skill tests, browser setup, fixtures and redirects.

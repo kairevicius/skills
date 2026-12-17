@@ -1,4 +1,4 @@
-// GitHub Pages supports static files. Publish only these forwarding pages, never the local fixture gallery.
+// Only the legacy URLs below belong in the GitHub Pages deployment.
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';

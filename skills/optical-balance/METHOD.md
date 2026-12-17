@@ -142,7 +142,7 @@ So the gate is a tolerance (1% or less off center), not zero. A residual below o
 | size power | 0.5 | how strongly a set is equalized | it makes perceived sizes equal at one ink height; the icon-set calibration in [EVIDENCE.md](EVIDENCE.md) checks the equation, not human preference |
 | `DEFAULT_RASTER_EDGE` | 1024px | the raster size of vector input | a fixed size, so that one SVG always gives one result; no experiment set this value |
 
-The Amazon and PayPal values come from the skill's write-up, which its build measures again from the source artwork. See [EVIDENCE.md](EVIDENCE.md) for the commands.
+The colour snapshot test measures the Amazon and PayPal artwork. See [EVIDENCE.md](EVIDENCE.md) for the commands.
 
 ## Output contracts
 
@@ -169,7 +169,7 @@ It is not a human calibration. Run `cd scripts && npm test` to reproduce those c
 The 0.6 split remains a minority guard, with separate luma and colour shares.
 Both shares must stay below one third before discounting; chroma cannot promote a second tone out of this guard.
 This preserves PayPal and prevents symmetric Mastercard from acquiring a large colour-driven translation.
-Run `node sites/optical-balance/colour-test.mjs` from the repository root for the logo snapshots.
+Run `node tests/optical-balance/colour-test.mjs` from the repository root for the logo snapshots.
 Grey weights remain identical; mixed-grey extent bounds can change inside the transition band.
 No archived validation readings were changed. The mixed-grey test records its intentional extent shift.
 Flattened colour edges do not scale chroma linearly with alpha; measure their composited RGB directly.
