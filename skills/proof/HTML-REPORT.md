@@ -8,13 +8,13 @@ node scripts/render-proof.mjs fixtures/proof.example.json --stdout --html
 
 ## Layout
 
-- Use the existing paper palette, system font and type tokens in `scripts/lib/render.mjs`. Reserve blue for evidence, links and measurements.
-- Lead with the project, subject and work period. Keep secondary activity figures after the gaps.
-- Use the available width of the reading column. Keep labels and headings legible without breaking words.
+- Use a single reading column, system fonts and blue links on white.
+- Lead with the project, subject and work period. Show each contribution once with its source links directly below.
+- Label links with filenames and abbreviated commits. Use full paths to distinguish matching filenames.
 - Leave blank space for inactive calendar months in the chart. Omit the chart when only one month is present.
-- Group each claim with its category and authorship. Label confidence as self-assessed.
+- Keep verification, activity, skills and per-claim assessments inside a native disclosure after Sources.
 - Keep tables on wide displays. On narrow screens, wrap each row into a readable block with its own references.
-- Keep rows and skill groups together when printing. Preserve chart colors and suppress appended link destinations.
+- Keep rows together when printing. Print the extra details only when expanded.
 
 ## Checking evidence
 

@@ -8,17 +8,17 @@ node scripts/render-proof.mjs fixtures/proof.example.json --stdout --md
 
 ## Reading order
 
-- Title the page with the project name, falling back to the repository name. Use the subject's name when redacted.
-- Start the byline with the subject's name. Preserve the headline's spelling, punctuation and capitalization.
-- Give the activity dates, selected window, generation date and version. Count author emails separately from people. Omit rankings.
-- Explain how to check the proof and which results still require judgment.
-- Describe the project before the subject's contribution. Show only supplied project facts.
-- Group short claims by skill. Fall back to the full claim. End each bullet with its evidence IDs.
-- Explain that bars represent self-assessed evidence strength. Use the score bands in [the schema](schema/proof.schema.json).
-- Show the stack with evidence IDs and authored capabilities with claim IDs. Omit empty sections.
+- Lead with the project name or repository name. Use the subject’s name as the title when redacted.
+- Name the subject once in the header. Preserve the headline’s spelling, punctuation and capitalization.
+- Give the dates of the work, authored commit count and number of files touched.
+- Describe the project and the subject’s part in it. Show only supplied facts.
+- Present each full claim once under Contributions. Keep its references beside it.
 - Preserve the authorship paragraph when supplied. Otherwise report only detected trailers and their limits.
-- Give the relevant gaps before the claims and evidence registers. Never infer a weakness from missing data.
-- Include full references and descriptions. Link supported forge references only when the repository is disclosed.
+- Give the relevant gaps before Sources. Never infer a weakness from missing data.
+- Include full references and descriptions in Markdown. Link supported forge references only when the repository is disclosed.
+- Put verification instructions and repository details after Sources. Include the selected window, generation date and version.
+- Count author emails separately from people. Omit rankings.
+- Connect tools to evidence and capabilities to claims. Label skill levels and confidence as self-assessed.
 - Close with generator, pinned commit and supplied provenance notes. Never attest to verification.
 
 ## Text and privacy

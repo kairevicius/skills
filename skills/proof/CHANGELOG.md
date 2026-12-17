@@ -5,6 +5,11 @@ document must contain, what the validator rejects, what the scripts emit.
 `schema/proof.schema.json` holds the accepted range (`proof_version.pattern`)
 and the current version (`proof_version.default`); nothing else does.
 
+## After 0.3.1 — single-project reports
+
+- Both formats show each contribution once with its sources. HTML keeps verification and assessments in an expandable section.
+- The JSON format stays at 0.3.1. Regenerate older HTML and Markdown before checking their bytes with `--rendered`.
+
 ## 0.3.1
 
 - Start an incomplete report with `git-evidence.mjs --draft`. It fills in Git facts and refuses to replace existing output files.

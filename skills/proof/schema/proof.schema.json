@@ -282,7 +282,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160,
-            "description": "The claim compressed to one line for the skill bullets. The renderer falls back to the full claim when absent."
+            "description": "Optional one-line summary for other consumers. The HTML and Markdown reports show the full claim."
           },
           "category": {
             "enum": [

@@ -2,12 +2,6 @@
 // document. Both renderers read the same document and share every helper
 // below, so the two reports can never drift from each other or from the data.
 //
-// Design reference: REPORT-TEMPLATE.md (markdown) and
-// HTML-REPORT.md (html) are the contracts; a hand-accepted
-// rendering of a real proof.json is the concrete "reproduce this look"
-// target for the html design (see the proof skill's own commit history for
-// that reference render).
-
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -30,32 +24,9 @@ export function monthName(yyyymm) {
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
 
-/**
- * English-humanized calendar span. Deterministic (no clock): a pure function
- * of the day count using the average month/year length, never wall-clock
- * "now". Thresholds and formula are the format, not a UX nicety.
- */
-export function humanizeSpan(days) {
-  if (days < 31) return `${days} day${days === 1 ? "" : "s"}`;
-  if (days < 365) {
-    const months = Math.max(1, Math.round(days / 30.4375));
-    return `${months} month${months === 1 ? "" : "s"}`;
-  }
-  const years = Math.max(1, Math.floor(days / 365.25));
-  const months = Math.round((days - years * 365.25) / 30.4375);
-  const yearsPart = `${years} year${years === 1 ? "" : "s"}`;
-  return months > 0 ? `${yearsPart} ${months} month${months === 1 ? "" : "s"}` : yearsPart;
-}
-
 /** The evidence-strength word for a skill's level enum. */
 export function levelLabel(level) {
   return LEVEL_LABELS[level] ?? "Unknown evidence";
-}
-
-/** Markdown bar: `Math.floor(score * 10)` filled blocks (█) out of 10, rest empty (░). */
-export function bar(score) {
-  const filled = Math.max(0, Math.min(10, Math.floor(score * 10)));
-  return "█".repeat(filled) + "░".repeat(10 - filled);
 }
 
 /**
@@ -242,12 +213,8 @@ function repoLabelForFacts(doc) {
   return doc.repository.name || "this repository";
 }
 
-function claimMap(doc) {
-  return new Map(doc.claims.map((c) => [c.id, c]));
-}
-
 function projectFactsLine(doc) {
-  const { project, context } = doc.repository;
+  const { project = {}, context } = doc.repository;
   const facts = [];
   if (project.first_commit) facts.push(`First commit in ${monthName(project.first_commit.slice(0, 7))}.`);
   if (context?.total_commits != null && context?.total_authors != null) {
@@ -256,7 +223,6 @@ function projectFactsLine(doc) {
     facts.push(`Git records ${commas(context.total_commits)} non-merge commit${context.total_commits === 1 ? "" : "s"}${window} across ${commas(authors)} author email${authors === 1 ? "" : "s"}.`);
   }
   if (project.structure) facts.push(project.structure.replace(/\.?$/, "."));
-  if (project.subject_slice) facts.push(project.subject_slice);
   return facts.join(" ");
 }
 
@@ -272,82 +238,56 @@ function coverage(doc) {
 }
 
 function trustNote(command) {
-  return `Follow the evidence IDs to inspect each change. In a trusted clone, ${command} checks references and counts. ` +
-    "Figures from commit titles are self-reported. Work outside this repository is out of scope.";
+  return "Figures from commit titles are self-reported. Work outside this repository is out of scope. " +
+    `To check references and counts, run this command in a trusted clone. ${command}`;
 }
 
 const CHECK_COMMAND = 'node "$SKILL_ROOT/scripts/validate-proof.mjs" proof.json --git';
-const LEGEND = "Bars show the strength of the cited evidence. Scores and levels are self-assessed.";
 
 /* ---------------------------------- markdown ---------------------------------- */
 
 export function renderMarkdown(doc) {
-  const claims = claimMap(doc);
-  const sections = [];
+  const title = projectTitle(doc);
+  const { subject, repository, claims } = doc;
+  const byline = [
+    title !== subject.name && `**${mdText(subject.name)}**`,
+    subject.headline && mdText(subject.headline),
+  ].filter(Boolean).join(" · ");
+  const sections = [
+    `# Proof of work — ${mdText(title)}`,
+    byline,
+    mdProfileLine(doc),
+    `${workDates(repository)} · ${workCounts(doc)}`,
+    repository.project && mdText(repository.project.description),
+    repository.project?.subject_slice && mdText(repository.project.subject_slice),
+    "## Contributions",
+    claims.map(c => `- **${c.id}** ${mdText(c.claim)} (${c.evidence_refs.join(", ")})`).join("\n"),
+  ];
 
-  sections.push(`# Proof of work — ${mdText(projectTitle(doc))}`);
+  const authorship = authorshipNarrative(doc);
+  if (authorship) sections.push("## Authorship", mdText(authorship));
+  if (doc.gaps.length) sections.push("## What the evidence leaves open", doc.gaps.map(g => `- ${mdText(g)}`).join("\n"));
 
-  const headline = doc.subject.headline;
-  sections.push(headline
-    ? `**${mdText(doc.subject.name)}** — ${mdText(headline)}`
-    : `**${mdText(doc.subject.name)}**`);
-
-  const header = [mdFactsLine(doc)];
-  const profileLine = mdProfileLine(doc);
-  if (profileLine) header.push(profileLine);
-  sections.push(header.join("\n"));
-
-  sections.push(`> **How to read this.** ${trustNote("`" + CHECK_COMMAND + "`")}`);
-
-  if (doc.repository.project) {
-    const project = doc.repository.project;
-    const projectLines = [`## The project`, mdText(project.description)];
-    const factsLine = projectFactsLine(doc);
-    if (factsLine) projectLines.push(mdText(factsLine));
-    sections.push(projectLines.join("\n\n"));
+  sections.push("## Sources", evidenceTableMd(doc), "## Report details and verification",
+    `**How to read this.** ${trustNote("`" + CHECK_COMMAND + "`")}`,
+    `${mdText(repoLabelForFacts(doc))} · ${coverage(doc)}`, mdText(projectFactsLine(doc)));
+  if (doc.stack?.length) {
+    sections.push("### Tools", doc.stack.map(s => `${mdText(s.name)} (${s.evidence_refs.join(", ")})`).join(" · "));
   }
-
-  const skillLines = ["## Skills", LEGEND];
-  for (const skill of doc.skills) {
-    const bullets = skill.claim_refs
-      .map((ref) => claims.get(ref))
-      .filter(Boolean)
-      .map((claim) => skillBulletMd(claim));
-    skillLines.push([`### ${mdText(skill.name)}  ${bar(skill.score)}  ${levelLabel(skill.level)}`, ...bullets].join("\n"));
-  }
-  if (doc.skills.length) sections.push(skillLines.join("\n\n"));
-
-  if (doc.stack && doc.stack.length > 0) {
-    const stackLine = doc.stack.map((s) => `${mdText(s.name)} (${s.evidence_refs.join(", ")})`).join(" · ");
-    sections.push(["## Stack", stackLine].join("\n\n"));
-  }
-
   if (doc.capabilities?.length) {
-    const items = doc.capabilities.map((c) => `- ${mdText(c.label)} (${c.claim_refs.join(", ")})`);
-    sections.push(["## Demonstrated capabilities", items.join("\n")].join("\n\n"));
+    sections.push("### Demonstrated capabilities",
+      doc.capabilities.map(c => `- ${mdText(c.label)} (${c.claim_refs.join(", ")})`).join("\n"));
   }
-
-  const authorshipParagraph = authorshipNarrative(doc);
-  if (authorshipParagraph) {
-    sections.push(["## How the work was produced", mdText(authorshipParagraph)].join("\n\n"));
+  if (doc.skills.length) {
+    sections.push("### Skills · self-assessed",
+      doc.skills.map(s => `- ${mdText(s.name)} · ${levelLabel(s.level)} (${s.claim_refs.join(", ")})`).join("\n"));
   }
-
-  sections.push(["## Weak or no evidence", doc.gaps.map((g) => `– ${mdText(g)}`).join("\n")].join("\n\n"));
-
-  sections.push(["## Claims register", claimsTableMd(doc)].join("\n\n"));
-  sections.push(["## Evidence register", evidenceTableMd(doc)].join("\n\n"));
-
-  sections.push(["## Provenance", provenanceParagraphMd(doc)].join("\n\n"));
-
-  return sections.join("\n\n") + "\n";
-}
-
-function mdFactsLine(doc) {
-  const parts = [mdText(repoLabelForFacts(doc))];
-  const { authored_commits: count, active_days: days } = doc.summary;
-  parts.push(`${commas(count)} authored commit${count === 1 ? "" : "s"} on ${commas(days)} active day${days === 1 ? "" : "s"}`);
-  parts.push(coverage(doc));
-  return parts.join(" · ");
+  sections.push([
+    "| id | category | authorship | self-assessed confidence |",
+    "|----|----------|------------|------------------------:|",
+    ...claims.map(c => `| ${c.id} | ${c.category} | ${c.authorship} | ${c.confidence.toFixed(2)} |`),
+  ].join("\n"), "### Provenance", provenanceParagraphMd(doc));
+  return sections.filter(Boolean).join("\n\n") + "\n";
 }
 
 function mdProfileLine(doc) {
@@ -364,31 +304,6 @@ function authorshipNarrative(doc) {
   const observation = total === 1 ? "The authored commit carries" : `${commas(count)} of ${commas(total)} authored commits carry`;
   return `${observation} a recognized AI co-author trailer. ` +
     "Trailers alone cannot establish who specified, wrote or reviewed a change.";
-}
-
-function skillBulletMd(claim) {
-  return `- ${mdText(claim.short ?? claim.claim)} (${claim.evidence_refs.join(", ")})`;
-}
-
-function claimRowMd(claim) {
-  const cells = [
-    claim.id,
-    mdCell(claim.claim),
-    claim.category,
-    claim.confidence.toFixed(2),
-    claim.authorship,
-    claim.evidence_refs.join(", "),
-  ];
-  return `| ${cells.join(" | ")} |`;
-}
-
-function claimsTableMd(doc) {
-  const rows = doc.claims.map((c) => claimRowMd(c));
-  return [
-    "| id | claim | category | self-assessed confidence | authorship | evidence |",
-    "|----|-------|----------|-----------:|------------|----------|",
-    ...rows,
-  ].join("\n");
 }
 
 function evidenceRowMd(evidence, doc) {
@@ -419,9 +334,8 @@ function provenanceParagraphMd(doc) {
 /* ---------------------------------- html ---------------------------------- */
 
 export function renderHtml(doc, { logoSvg = null } = {}) {
-  const claims = claimMap(doc);
   const title = projectTitle(doc);
-  const docTitle = doc.repository.redacted
+  const docTitle = title === doc.subject.name
     ? `Proof of work — ${escapeHtml(doc.subject.name)}`
     : `Proof of work — ${escapeHtml(title)} · ${escapeHtml(doc.subject.name)}`;
 
@@ -440,16 +354,10 @@ export function renderHtml(doc, { logoSvg = null } = {}) {
   parts.push("<body>");
   parts.push("<main>");
   parts.push(renderHeaderHtml(doc, title, logo));
-  parts.push(renderProjectHtml(doc));
-  parts.push(renderSkillsHtml(doc, claims));
-  parts.push(renderStackHtml(doc));
-  parts.push(renderCapabilitiesHtml(doc));
-  parts.push(renderAuthorshipHtml(doc));
-  parts.push(renderGapsHtml(doc));
-  parts.push(renderActivityHtml(doc));
-  parts.push(renderClaimsTableHtml(doc));
-  parts.push(renderEvidenceTableHtml(doc));
-  parts.push(renderProvenanceHtml(doc));
+  parts.push(renderContributions(doc));
+  parts.push(renderLimits(doc));
+  parts.push(renderSources(doc));
+  parts.push(renderDetails(doc));
   parts.push("</main>");
   parts.push("</body>");
   parts.push("</html>");
@@ -467,67 +375,53 @@ function logoImgHtml(logoSvg) {
   return `<img class="mark" src="data:image/svg+xml;base64,${b64}" alt="">`;
 }
 
-function renderMastheadHtml(doc, logo) {
-  const items = [];
-  if (logo) items.push(logo);
-  if (!doc.repository.redacted && doc.repository.name) {
-    const base = forgeBase(doc.repository.remote);
-    items.push(base
-      ? `<a class="repo" href="${escapeHtml(base)}">${escapeHtml(doc.repository.name)}</a>`
-      : `<span class="repo">${escapeHtml(doc.repository.name)}</span>`);
+function workDates({ first_authored_commit: first, last_authored_commit: last }) {
+  const format = (date, year) => {
+    const [y, m, d] = date.split("-");
+    return `${MONTH_NAMES[Number(m) - 1].slice(0, 3)} ${Number(d)}${year ? ", " + y : ""}`;
+  };
+  if (first === last) return format(first, true);
+  if (first.slice(0, 7) === last.slice(0, 7)) {
+    return `${format(first, false)}–${Number(last.slice(-2))}, ${last.slice(0, 4)}`;
   }
-  if (items.length === 0) return "";
-  return `    <div class="masthead">\n      ${items.join("\n      ")}\n    </div>\n`;
+  return `${format(first, first.slice(0, 4) !== last.slice(0, 4))} – ${format(last, true)}`;
+}
+
+function workCounts(doc) {
+  const { authored_commits: commits, files_touched: files } = doc.summary;
+  return `${commas(commits)} commit${commits === 1 ? "" : "s"} · ${commas(files)} file${files === 1 ? "" : "s"} touched`;
 }
 
 function renderHeaderHtml(doc, title, logo) {
-  const masthead = renderMastheadHtml(doc, logo);
-  const headline = doc.subject.headline;
-  const headlineHtml = headline
-    ? `<p class="headline"><span class="who">${escapeHtml(doc.subject.name)}</span> — ${escapeHtml(headline)}</p>`
-    : `<p class="headline"><span class="who">${escapeHtml(doc.subject.name)}</span></p>`;
-
-  const facts = factsGridEntries(doc)
-    .map(({ label, value }) => `<div><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`)
-    .join("\n      ");
-
-  // Blank lines separate the header into its visual groups (masthead / h1 +
-  // headline / facts / coverage / trust note); no blank line within a group.
-  const groups = [];
-  if (masthead) groups.push(masthead.replace(/\n$/, ""));
-  groups.push([`    <h1><span class="quiet">Proof of work —</span> ${escapeHtml(title)}</h1>`, `    ${headlineHtml}`].join("\n"));
-  groups.push(['    <dl class="facts">', `      ${facts}`, "    </dl>"].join("\n"));
-  groups.push(`    <p class="coverage">${escapeHtml(coverage(doc))}</p>`);
-  groups.push(`    <p class="note">\n      <b>How to read this.</b> ${trustNote("<code>" + CHECK_COMMAND + "</code>")}\n    </p>`);
-
-  return ["  <header>", groups.join("\n\n"), "  </header>"].join("\n");
-}
-
-function factsGridEntries(doc) {
-  const entries = [];
-  const profileUrl = accountProfileUrl(doc);
-  if (profileUrl) {
-    const text = `@${doc.subject.account.login}`;
-    entries.push({ label: profileLabelForHost(doc.subject.account.host), value: `<a href="${escapeHtml(profileUrl)}">${escapeHtml(text)}</a>` });
-  }
-  entries.push({ label: "Authored commits", value: commas(doc.summary.authored_commits) });
-  entries.push({ label: "Files touched", value: commas(doc.summary.files_touched) });
-  entries.push({ label: "Active days", value: `${commas(doc.summary.active_days)} of ${commas(doc.summary.span_days + 1)}` });
-  return entries;
+  const { subject, repository } = doc;
+  const project = repository.project;
+  const profile = accountProfileUrl(doc);
+  const name = escapeHtml(subject.name);
+  const author = profile ? `<a href="${escapeHtml(profile)}">${name}</a>` : name;
+  const byline = [
+    title !== subject.name && `<strong>${author}</strong>`,
+    subject.headline && escapeHtml(subject.headline),
+  ].filter(Boolean).join(' <span class="dot">·</span> ');
+  return [
+    '  <header>',
+    `    <div class="masthead"><span>Proof of work</span><span>${workDates(repository)}</span></div>`,
+    `    <h1>${logo || ""}${escapeHtml(title)}</h1>`,
+    byline && `    <p class="byline">${byline}</p>`,
+    project && `    <p class="intro">${escapeHtml(project.description)}</p>`,
+    project?.subject_slice && `    <p class="intro">${escapeHtml(project.subject_slice)}</p>`,
+    '  </header>',
+  ].filter(Boolean).join("\n");
 }
 
 function renderActivityHtml(doc) {
   const s = doc.summary;
-  const stats = [`Lines +${commas(s.lines_added)} −${commas(s.lines_removed)}`];
+  const stats = [`${commas(s.active_days)} of ${commas(s.span_days + 1)} days active`, `Lines +${commas(s.lines_added)} −${commas(s.lines_removed)}`];
   if (s.test_files != null) stats.push(`Test files touched ${commas(s.test_files)}`);
   if (s.ai_assisted_commit_share != null) stats.push(`AI trailers ${pct(s.ai_assisted_commit_share)}%`);
   if (s.recent_commits_90d != null) stats.push(`Commits in last 90 days ${commas(s.recent_commits_90d)}`);
-  return [
-    "  <h2>Activity</h2>",
-    `  <p class="activity-stats">${stats.join(" · ")}</p>`,
-    activityHtml(doc),
-  ].join("\n");
+  return `<p>${stats.join(" · ")}</p>${activityHtml(doc)}`;
 }
+
 
 function activityHtml(doc) {
   const months = doc.summary.activity_by_month;
@@ -558,258 +452,182 @@ function activityHtml(doc) {
   ].join("\n");
 }
 
-function renderProjectHtml(doc) {
-  const project = doc.repository.project;
-  if (!project) return "";
-  const factsLine = projectFactsLine(doc);
+function refLabel({ type, ref }) {
+  if (type === "commit") return shaShort(ref);
+  if (type === "commit_range") return ref.split("..").map(shaShort).join("..");
+  return ref;
+}
+
+const PATH_TYPES = new Set(["file", "test", "document", "asset", "directory"]);
+
+function sourceLinks(ids, evidence) {
+  // Put the artifact ahead of its commit. Use the full path if basenames collide.
+  const entries = ids.map(id => evidence.get(id)).filter(Boolean);
+  const isPath = item => PATH_TYPES.has(item.type);
+  entries.sort((a, b) => Number(isPath(b)) - Number(isPath(a)));
+  return entries.map(item => {
+    const ref = refLabel(item);
+    const leaf = isPath(item) ? ref.split("/").at(-1) : ref;
+    const label = leaf && !entries.some(other => other !== item && other.ref.split("/").at(-1) === leaf) ? leaf : ref;
+    const kind = isPath(item) ? "file" : item.type.startsWith("commit") ? "commit" : "other";
+    const text = escapeHtml(item.description);
+    return `<a class="${kind}" href="#${item.id}" title="${text}" aria-label="${escapeHtml(label)} — ${text}">${escapeHtml(label)}</a>`;
+  }).join(" ");
+}
+
+function claimNumber(index) {
+  return String(index + 1).padStart(2, "0");
+}
+
+function renderContributions(doc) {
+  const evidence = new Map(doc.evidence.map(item => [item.id, item]));
+  const rows = doc.claims.map((claim, i) =>
+    `      <tr id="${claim.id}"><th scope="row">${claimNumber(i)}</th><td>${escapeHtml(claim.claim)}<div class="links">${sourceLinks(claim.evidence_refs, evidence)}</div></td></tr>`
+  );
+  return `  <section class="work">
+    <div class="heading"><h2 id="work">Contributions</h2><span>${workCounts(doc)}</span></div>
+    <table aria-labelledby="work"><tbody>
+${rows.join("\n")}
+    </tbody></table>
+  </section>`;
+}
+
+function renderLimits(doc) {
+  const authorship = authorshipNarrative(doc);
+  const gaps = doc.gaps.map(gap => `<li>${escapeHtml(gap)}</li>`).join("");
+  return [
+    authorship && `  <section><h2>Authorship</h2><p>${escapeHtml(authorship)}</p></section>`,
+    gaps && `  <section><h2>What the evidence leaves open</h2><ul>${gaps}</ul></section>`,
+  ].filter(Boolean).join("\n");
+}
+
+function renderSources(doc) {
+  const rows = doc.evidence.map(item => {
+    const href = evidenceHref(item, doc);
+    const ref = escapeHtml(refLabel(item));
+    const label = href ? `<a href="${escapeHtml(href)}">${ref}</a>` : ref;
+    return `      <tr id="${item.id}"><th scope="row"><code>${label}</code></th><td>${escapeHtml(item.description)}</td></tr>`;
+  });
+  return `  <section class="sources">
+    <h2 id="sources">Sources</h2>
+    <table aria-labelledby="sources"><tbody>
+${rows.join("\n")}
+    </tbody></table>
+  </section>`;
+}
+
+function renderDetails(doc) {
+  const labels = new Map(doc.claims.map((claim, index) => [claim.id, claimNumber(index)]));
+  for (const item of doc.evidence) labels.set(item.id, refLabel(item));
+  const refs = ids => ids.map(id => `<a href="#${id}">${escapeHtml(labels.get(id))}</a>`).join(", ");
   const lines = [
-    "  <h2>The project</h2>",
-    `  <p class="body">${escapeHtml(project.description)}</p>`,
+    '  <details>',
+    '    <summary>Report details and verification</summary>',
+    `    <p class="note"><b>How to read this.</b> ${trustNote("<code>" + CHECK_COMMAND + "</code>")}</p>`,
   ];
-  if (factsLine) lines.push(`  <p class="body dim">${escapeHtml(factsLine)}</p>`);
+  const repo = doc.repository;
+  const base = !repo.redacted && forgeBase(repo.remote);
+  const name = escapeHtml(repoLabelForFacts(doc));
+  lines.push(`    <h3>Repository</h3><p>${base ? `<a href="${escapeHtml(base)}">${name}</a>` : name} · ${escapeHtml(coverage(doc))}</p>`);
+  const facts = projectFactsLine(doc);
+  if (facts) lines.push(`    <p>${escapeHtml(facts)}</p>`);
+  lines.push(renderActivityHtml(doc));
+  if (doc.stack?.length) lines.push("    <h3>Tools</h3><p>" + doc.stack.map(s => `${escapeHtml(s.name)} (${refs(s.evidence_refs)})`).join(" · ") + "</p>");
+  if (doc.capabilities?.length) lines.push("    <h3>Demonstrated capabilities</h3><p>" + doc.capabilities.map(c => `${escapeHtml(c.label)} (${refs(c.claim_refs)})`).join(" · ") + "</p>");
+  if (doc.skills.length) {
+    lines.push("    <h3>Skills · self-assessed</h3>");
+    for (const skill of doc.skills) lines.push(`    <p>${escapeHtml(skill.name)} · ${escapeHtml(levelLabel(skill.level))} (${refs(skill.claim_refs)})</p>`);
+  }
+  lines.push("    <h3>Authorship and self-assessed confidence</h3>");
+  for (const c of doc.claims) {
+    lines.push(`    <p>${refs([c.id])} · ${escapeHtml(c.category.replaceAll("_", " "))} · Authorship ${escapeHtml(c.authorship.replaceAll("_", " "))} · ${c.confidence.toFixed(2)}</p>`);
+  }
+  lines.push(`    <h3>Provenance</h3><p>${escapeHtml(doc.provenance.generator)} · <code>${escapeHtml(repo.head_sha)}</code></p>`);
+  if (doc.provenance.notes) lines.push(`    <p>${escapeHtml(doc.provenance.notes)}</p>`);
+  lines.push("  </details>");
   return lines.join("\n");
 }
 
-function skillBulletHtml(claim) {
-  const eids = claim.evidence_refs.map((id) => `<a href="#${id}">${id}</a>`).join(", ");
-  return `      <li>${escapeHtml(claim.short ?? claim.claim)} <span class="eids">(${eids})</span></li>`;
-}
-
-function renderSkillsHtml(doc, claims) {
-  if (!doc.skills.length) return "";
-  const lines = ["  <h2>Skills</h2>", `  <p class="legend">${LEGEND}</p>`];
-  for (const skill of doc.skills) {
-    const bullets = skill.claim_refs
-      .map((ref) => claims.get(ref))
-      .filter(Boolean)
-      .map((claim) => skillBulletHtml(claim))
-      .join("\n");
-    lines.push([
-      '  <div class="skill">',
-      `    <div class="skill-head"><h3>${escapeHtml(skill.name)}</h3><div class="bar"><span style="width:${widthPct(skill.score)}%"></span></div><span class="level">${escapeHtml(levelLabel(skill.level))}</span></div>`,
-      "    <ul>",
-      bullets,
-      "    </ul>",
-      "  </div>",
-    ].join("\n"));
-  }
-  return lines.join("\n\n");
-}
-
-function widthPct(score) {
-  return Math.round(score * 100);
-}
-
-function renderStackHtml(doc) {
-  if (!doc.stack || doc.stack.length === 0) return "";
-  const items = doc.stack.map((s) => {
-    const eids = s.evidence_refs.map((id) => `<a href="#${id}">${id}</a>`).join(", ");
-    return `    <span>${escapeHtml(s.name)} <span class="eids">(${eids})</span></span>`;
-  });
-  const joined = items.join('<span class="sep">·</span>\n');
-  return ["  <h2>Stack</h2>", '  <p class="runline">', joined, "  </p>"].join("\n");
-}
-
-function renderCapabilitiesHtml(doc) {
-  if (!doc.capabilities?.length) return "";
-  const items = doc.capabilities.map((c) => {
-    const refs = c.claim_refs.map((id) => `<a href="#${id}">${id}</a>`).join(", ");
-    return `    <span>${escapeHtml(c.label)} <span class="eids">(${refs})</span></span>`;
-  });
-  const joined = items.join('<span class="sep">·</span>\n');
-  return ["  <h2>Demonstrated capabilities</h2>", '  <p class="runline">', joined, "  </p>"].join("\n");
-}
-
-function renderAuthorshipHtml(doc) {
-  const paragraph = authorshipNarrative(doc);
-  if (!paragraph) return "";
-  return ["  <h2>How the work was produced</h2>", `  <p class="body dim">${escapeHtml(paragraph)}</p>`].join("\n");
-}
-
-function renderGapsHtml(doc) {
-  const items = doc.gaps.map((g) => `    <li>${escapeHtml(g)}</li>`).join("\n");
-  return ['  <h2>Weak or no evidence</h2>', '  <ul class="gaps">', items, "  </ul>"].join("\n");
-}
-
-function claimRowHtml(claim) {
-  const eids = claim.evidence_refs.map((id) => `<a href="#${id}">${id}</a>`).join(", ");
-  const meta = `${escapeHtml(claim.category.replaceAll("_", " "))} · Authorship ${escapeHtml(claim.authorship.replaceAll("_", " "))}`;
-  return `      <tr id="${claim.id}"><td class="id">${claim.id}</td><td>${escapeHtml(claim.claim)}<div class="meta">${meta}</div></td><td class="num">${claim.confidence.toFixed(2)}</td><td class="eids">${eids}</td></tr>`;
-}
-
-function renderClaimsTableHtml(doc) {
-  const rows = doc.claims.map((c) => claimRowHtml(c));
-  return [
-    "  <h2>Claims register</h2>",
-    '  <div class="tablewrap claims">',
-    "  <table>",
-    "    <thead><tr><th>id</th><th>claim</th><th>self-assessed<br>confidence</th><th>evidence</th></tr></thead>",
-    "    <tbody>",
-    rows.join("\n"),
-    "    </tbody>",
-    "  </table>",
-    "  </div>",
-  ].join("\n");
-}
-
-function evidenceRowHtml(evidence, doc) {
-  const href = evidenceHref(evidence, doc);
-  const refText = evidence.type === "commit"
-    ? shaShort(evidence.ref)
-    : evidence.type === "commit_range"
-      ? evidence.ref.split("..").map(shaShort).join("..")
-      : evidence.ref;
-  const refCell = href ? `<a href="${escapeHtml(href)}">${escapeHtml(refText)}</a>` : escapeHtml(refText);
-  return `      <tr id="${evidence.id}"><td class="id">${evidence.id}</td><td><span class="tag">${escapeHtml(evidence.type.replaceAll("_", " "))}</span></td><td class="ref">${refCell}</td><td>${escapeHtml(evidence.description)}</td></tr>`;
-}
-
-function renderEvidenceTableHtml(doc) {
-  const rows = doc.evidence.map((e) => evidenceRowHtml(e, doc));
-  return [
-    "  <h2>Evidence register</h2>",
-    '  <div class="tablewrap evidence">',
-    "  <table>",
-    "    <thead><tr><th>id</th><th>type</th><th>ref</th><th>description</th></tr></thead>",
-    "    <tbody>",
-    rows.join("\n"),
-    "    </tbody>",
-    "  </table>",
-    "  </div>",
-  ].join("\n");
-}
-
-function renderProvenanceHtml(doc) {
-  const notes = doc.provenance.notes ? ` ${escapeHtml(doc.provenance.notes)}` : "";
-  return [
-    '  <p class="prov">',
-    `    Generated locally by ${escapeHtml(doc.provenance.generator)} against commit`,
-    `    <code>${escapeHtml(doc.repository.head_sha)}</code>.`,
-    `    This file contains paths, hashes, and metrics and no source code.${notes}`,
-    "  </p>",
-  ].join("\n");
-}
-
-// One family, four sizes, two weights; one light palette with no
-// prefers-color-scheme override (the report renders the same in every
-// viewer, like the PDF it becomes); no chrome — hierarchy comes from type
-// and hairline rules only. See HTML-REPORT.md for the rationale.
 const CSS = `
   :root {
-    --paper: #fcfcfa;
-    --ink: #1c1a17;
-    --soft: #55524b;
-    --faint: #706d65;
-    --line: #e7e4dc;
-    --accent: #1da1f2;
-    --accent-text: #0b78bc;
-    --accent-soft: #e8f4fd;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --type-title: 600 1.9rem/1.2 var(--sans);
-    --type-body: 400 1rem/1.6 var(--sans);
-    --type-data: 600 0.8125rem/1.5 var(--sans);
-    --type-caption: 400 0.8125rem/1.5 var(--sans);
-    --type-label: 600 0.6875rem/1 var(--sans);
+    --ink: #17181a; --secondary: #52555a; --quiet: #676a70; --rule: #e6e7ea;
+    --link: #3453aa; --highlight: #edf2ff;
+    --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { -webkit-font-smoothing: antialiased; overflow-wrap: anywhere; background: var(--paper); color: var(--ink); font: var(--type-body); padding: 4rem 1.5rem 5rem; }
-  main { max-width: 700px; margin: 0 auto; }
-  b, strong { font-weight: 600; }
-  a { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 2px; }
-  a:hover { text-decoration-color: var(--ink); }
-  a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
+  body { font: 1rem/1.5 system-ui, sans-serif; color: var(--ink); background: white; -webkit-font-smoothing: antialiased; }
+  main { width: min(100% - 6rem, 40rem); margin: 0 auto; padding: 3.25rem 0 2.5rem; overflow-wrap: anywhere; }
+  ::selection { background: #dce5fc; }
+  a { color: var(--link); text-underline-offset: .21em; text-decoration-color: #b6c4e7; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
+  a:hover { text-decoration-color: currentColor; }
+  h1, h2, h3, strong, b { font-weight: 600; }
   h1, h2, h3 { text-wrap: balance; break-after: avoid; }
-  [id] { scroll-margin-top: 1.5rem; }
-  .masthead { display: flex; align-items: center; gap: 0.9rem; }
-  .masthead .mark { flex: none; display: block; height: 20px; width: auto; max-width: 40%; object-fit: contain; }
-  .masthead .repo { font: var(--type-data); color: var(--soft); text-decoration: none; }
-  .masthead .repo:hover { text-decoration: underline; }
-
-  h1 { margin-top: 2.4rem; font: var(--type-title); letter-spacing: -0.02em; }
-  h1 .quiet { color: var(--faint); font-weight: 400; }
-  .headline { margin-top: 0.9rem; color: var(--soft); }
-  .headline .who { color: var(--ink); font-weight: 600; }
-
-  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.3rem 1.5rem; margin-top: 2.2rem; padding-top: 1.7rem; border-top: 1px solid var(--line); }
-  .facts div dt { font: var(--type-label); text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); margin-bottom: 0.4rem; }
-  .facts div dd { font: var(--type-data); color: var(--ink); font-variant-numeric: tabular-nums; }
-  .facts div dd a { text-decoration: none; }
-  .facts div dd a:hover { text-decoration: underline; }
-
-  .activity { position: relative; height: 56px; margin-top: 1.6rem; border-bottom: 1px solid var(--line); }
-  .activity i { position: absolute; bottom: 0; background: var(--accent); opacity: 0.65; border-right: 1px solid var(--paper); }
-  .activity-stats { font: var(--type-data); font-variant-numeric: tabular-nums; }
-  .coverage { font: var(--type-caption); color: var(--faint); margin-top: 1.2rem; }
-  .activity-caption { font: var(--type-caption); color: var(--faint); margin-top: 0.45rem; }
-
-  .note { font: var(--type-caption); margin-top: 1.5rem; color: var(--soft); }
-  .note code { font: var(--type-data); }
-  .note b { color: var(--ink); }
-
-  h2 { font: var(--type-label); text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); margin: 3.4rem 0 1.1rem; }
-  p.body + p.body { margin-top: 0.8rem; }
-  p.dim { color: var(--soft); }
-  .legend { font: var(--type-caption); color: var(--faint); margin: -0.5rem 0 1.4rem; }
-
-  .skill { margin-bottom: 2.1rem; break-inside: avoid; }
-  .skill-head { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
-  .skill-head h3 { font-size: 1rem; font-weight: 600; }
-  .bar { flex: none; width: 110px; height: 3px; background: var(--line); }
-  .bar span { display: block; height: 100%; background: var(--accent); }
-  .level { font: var(--type-label); text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); }
-  .skill ul { list-style: none; margin-top: 0.6rem; }
-  .skill li { color: var(--soft); margin-bottom: 0.45rem; padding-left: 1.05em; text-indent: -1.05em; }
-  .skill li::before { content: "\\2022  "; }
-
-  .eids { font: var(--type-data); color: var(--faint); }
-  .eids a { color: var(--accent-text); text-decoration: none; }
-  .eids a:hover { text-decoration: underline; }
-
-  .runline { line-height: 2; }
-  .runline .sep { color: var(--faint); margin: 0 0.45em; }
-
-  .gaps { list-style: none; }
-  .gaps li { color: var(--soft); margin-bottom: 0.45rem; padding-left: 1.05em; text-indent: -1.05em; }
-  .gaps li::before { content: "\\2022  "; }
-
-  .tablewrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; }
-  th { white-space: nowrap; overflow-wrap: normal; font: var(--type-label); text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); text-align: left; padding: 0 0.9rem 0.5rem 0; border-bottom: 1px solid var(--line); }
-  td { font: var(--type-caption); padding: 0.55rem 0.9rem 0.55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th:last-child, td:last-child { padding-right: 0; }
-  td.num { font: var(--type-data); text-align: right; font-variant-numeric: tabular-nums; }
-  .id { font: var(--type-data); color: var(--accent-text); white-space: nowrap; }
-  .meta { font: var(--type-caption); margin-top: 0.25rem; color: var(--faint); }
-  .tag { white-space: nowrap; font: var(--type-caption); color: var(--faint); }
-  .ref { font: var(--type-data); width: 27%; }
-  .ref a { color: var(--accent-text); text-decoration: none; }
-  .ref a:hover { text-decoration: underline; }
-  tr:target td { background: var(--accent-soft); }
-
-  .prov { margin-top: 3.5rem; padding-top: 1.4rem; border-top: 1px solid var(--line); font: var(--type-caption); color: var(--soft); }
-  .prov code { font: var(--type-data); word-break: break-all; }
-
-  @media (max-width: 640px) {
-    body { padding: 2.5rem 1.1rem 4rem; }
-    h1 { font-size: 1.7rem; }
-    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
+  p, li { text-wrap: pretty; }
+  code { font: .8125rem/1.5 var(--mono); }
+  .masthead, .heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--quiet); }
+  .masthead span:first-child { display: inline-flex; gap: .65rem; align-items: center; color: var(--ink); font-weight: 600; }
+  .masthead span:first-child::before { content: ""; height: 1em; width: .3em; background: currentColor; transform: skew(-20deg); box-shadow: .44em 0, .88em 0; margin-right: .9em; margin-left: .18em; }
+  h1 { font-size: clamp(1.875rem, 5vw, 2.375rem); line-height: 1.12; letter-spacing: -.045em; margin-top: 2.5rem; }
+  .mark { max-height: 1em; max-width: 3em; margin-right: .35em; vertical-align: bottom; }
+  .byline { margin-top: .75rem; color: var(--secondary); font-size: .9375rem; }
+  .byline strong { color: var(--ink); font-weight: 500; }
+  .dot { padding: 0 .25em; }
+  .intro { margin-top: 1.1rem; color: var(--secondary); line-height: 1.55; }
+  section, details { border-top: 1px solid var(--rule); padding-top: 1.4rem; margin-top: 2rem; }
+  h2 { font-size: 1rem; color: var(--ink); letter-spacing: -.02em; }
+  table { width: 100%; border-spacing: 0; text-align: left; }
+  th, td { vertical-align: top; font-weight: 400; padding-block: .5rem; }
+  table { margin-block: .5rem -.5rem; }
+  tr { break-inside: avoid; scroll-margin-top: 1.5rem; }
+  tr:target { background: var(--highlight); outline: .4rem solid var(--highlight); }
+  .work table { table-layout: fixed; }
+  .work th { width: 2.5rem; font: .8125rem/1.5rem var(--mono); color: var(--quiet); }
+  .work td { text-wrap: pretty; }
+  .links { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: .25rem; }
+  .links a { font: .8125rem/1.8 var(--mono); max-width: 100%; display: inline-flex; gap: .45rem; align-items: center; text-decoration: none; }
+  .links a:hover { text-decoration: underline; }
+  .links a::before { content: ""; flex: none; }
+  .links .file::before { width: .64em; height: .86em; border: 1px solid; border-radius: 2px; background: linear-gradient(currentColor 0 0) 50% 65% / 55% 1px no-repeat; }
+  .links .commit { background: linear-gradient(currentColor 0 0) 0 center / 1.15em 1px no-repeat; }
+  .links .commit::before { width: .48em; height: .48em; border: 1px solid; border-radius: 50%; background: white; margin-inline: .25em; }
+  .links .other::before { content: "↳"; }
+  section p, ul { margin-top: .75rem; color: var(--secondary); font-size: .9375rem; }
+  ul { padding-left: 1.1rem; }
+  li { padding-left: .2rem; }
+  li + li { margin-top: .4rem; }
+  li::marker { color: var(--quiet); }
+  .sources table { table-layout: fixed; font-size: .875rem; color: var(--secondary); }
+  .sources th { width: 40%; padding-right: 1.25rem; color: var(--ink); }
+  details { font-size: .875rem; color: var(--secondary); }
+  summary { cursor: pointer; font-weight: 500; color: var(--ink); }
+  details p { margin-top: .45rem; }
+  h3 { margin-top: 1.5rem; font-size: inherit; color: var(--ink); }
+  .note { margin-top: 1rem; }
+  .note code { display: block; padding: .6rem .8rem; margin-block: .6rem; background: #f5f6f7; border-radius: .35rem; }
+  .activity { position: relative; height: 3rem; margin: 1rem 0 .25rem; border-bottom: 1px solid var(--rule); }
+  .activity i { position: absolute; bottom: 0; background: var(--link); border-right: 1px solid white; }
+  .activity-caption { font-size: .8125rem; }
   @media screen and (max-width: 640px) {
-    .tablewrap, table, tbody { display: block; }
-    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    tr { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; padding: 1rem 0; border-top: 1px solid var(--line); }
-    td { padding: 0; border: 0; min-width: 0; }
-    tr:target { background: var(--accent-soft); }
-    td.num::before { content: "Self-assessed confidence "; font-weight: 400; }
-    .claims td:nth-child(2), .evidence td:last-child { order: 1; flex-basis: 100%; font: var(--type-body); }
-    .claims .eids { order: 2; }
-    .ref { width: auto; }
-    .eids a { padding-block: 0.25rem; }
+    main { width: calc(100% - 2.5rem); padding-block: 1.75rem; }
+    h1 { margin-top: 2rem; }
+    .byline strong { display: block; }
+    .dot { display: none; }
+    .work th { width: 2rem; }
+    .links a { min-height: 2rem; }
+    .sources table, .sources tbody, .sources tr, .sources td, .sources th { display: block; width: 100%; }
+    .sources th { padding: .5rem 0 0; }
+    .sources td { padding-top: .25rem; }
   }
   @media print {
-    body { background: #ffffff; font-size: 13px; padding: 0; }
-    .bar span, .activity i { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-    tr, .skill, .note, .prov, .facts { break-inside: avoid; }
+    @page { margin: 14mm; }
+    :root { font-size: 13px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    main { width: 100%; padding: 0; }
+    section, details { margin-top: 1.3rem; padding-top: 1rem; }
+    h1 { margin-top: 1.25rem; }
+    th, td { padding-block: .35rem; }
+    details:not([open]) { display: none; }
+    summary { list-style: none; }
     a { color: inherit; }
   }
 `;
