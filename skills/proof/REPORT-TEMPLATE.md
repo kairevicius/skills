@@ -10,15 +10,17 @@ node scripts/render-proof.mjs fixtures/proof.example.json --stdout --md
 
 - Lead with the project name or repository name. Use the subject’s name as the title when redacted.
 - Name the subject once in the header. Preserve the headline’s spelling, punctuation and capitalization.
-- Give the dates of the work, authored commit count and number of files touched.
+- Show the work period near the byline. Keep counts in Git evidence and scope.
 - Describe the project and the subject’s part in it. Show only supplied facts.
-- Present each full claim once under Contributions. Keep its references beside it.
+- Give each selected contribution a title, an observable result and any confirmed links to public work.
+- Use the supplied title, then an existing capability, skill or category for older documents.
+- Keep the contribution numbers, claim IDs and evidence IDs connected under Git evidence and scope.
 - Preserve the authorship paragraph when supplied. Otherwise report only detected trailers and their limits.
-- Give the relevant gaps before Sources. Never infer a weakness from missing data.
+- Give the relevant gaps after Sources. Never infer a weakness from missing data.
 - Include full references and descriptions in Markdown. Link supported forge references only when the repository is disclosed.
 - Put verification instructions and repository details after Sources. Include the selected window, generation date and version.
 - Count author emails separately from people. Omit rankings.
-- Connect tools to evidence and capabilities to claims. Label skill levels and confidence as self-assessed.
+- Connect tools to evidence and capabilities to claims. Describe the strength of the evidence. Label confidence as an estimate.
 - Close with generator, pinned commit and supplied provenance notes. Never attest to verification.
 
 ## Text and privacy

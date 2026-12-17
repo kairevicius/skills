@@ -263,3 +263,30 @@ test("redacted_account: a redacted proof may not name the forge account", async 
   const { findings } = await runChecks(doc);
   assert.ok(codesOf(findings).includes("redacted_account"));
 });
+
+test("work links are optional, cannot substitute for citations and must respect redaction", async () => {
+  const doc = baseDoc();
+  const c = doc.claims[0];
+  c.confidence = 0.6;
+  c.title = "Interaction design";
+  c.work_links = [{ label: "Try the demo", url: "https://example.org/demo#controls" }];
+  const codes = async () => codesOf((await runChecks(doc)).findings);
+  assert.deepEqual(await codes(), []);
+  c.evidence_refs = ["e99"];
+  assert.ok((await codes()).includes("evidence_ref_unresolved"));
+  c.evidence_refs = ["e1"];
+  doc.repository.redacted = true;
+  doc.repository.name = null;
+  assert.ok((await codes()).includes("redacted_work_link"));
+  doc.repository.redacted = false;
+  doc.repository.name = "demo";
+  c.title = "Saved 500 hours";
+  c.work_links[0].label = "Ask somebody@example.org";
+  assert.ok((await codes()).includes("number_uncited"));
+  assert.ok((await codes()).includes("narrative_foreign_email"));
+  for (const url of ["https://user:pass@example.org", "https://127.0.0.1/", "https://example.org/?token=abc",
+    "https://example.org/ok)[x](bad)", "https://localhost/", "https://example.org/\ntext", "javascript:void(0)"]) {
+    c.work_links[0].url = url;
+    assert.ok((await codes()).includes("invalid_work_link"), url);
+  }
+});

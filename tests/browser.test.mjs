@@ -30,13 +30,16 @@ test('the design report matches its Git fixture and links to readable evidence',
         await page.goto(pathToFileURL(join(work, 'proof.html')).href);
         assert.equal(await page.locator('h1').innerText(), 'Forma design system');
         assert.equal((await page.locator('header').innerText()).match(/Dana Example/g)?.length, 1);
-        assert.equal(await page.locator('.work tr').count(), 3);
+        assert.equal(await page.locator('.work li').count(), 3);
         assert.equal(await page.locator('details[open]').count(), 0);
-        const story = page.getByRole('link', { name: /^button\.stories\.tsx/ });
-        await story.click();
-        assert.equal(await page.locator(':target th').innerText(), 'components/button.stories.tsx');
+        assert.equal(await page.locator('.examples a').count(), 3);
+        assert.equal(await page.getByRole('link', { name: /Explore the palette/ }).getAttribute('href'),
+            'https://kairevicius.com/blog/proof/example/forma.html#palette');
+        assert.equal(await page.locator('#e5').isVisible(), false);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
         await page.locator('summary').click();
+        await page.locator('.citation a[href="#e5"]').first().click();
+        assert.equal(await page.locator(':target th').innerText(), 'components/button.stories.tsx');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
         const ids = await page.locator('a[href^="#"]').evaluateAll(links => [...new Set(links.map(a => a.hash))]);
         assert.ok(ids.includes('#e5'));
@@ -44,6 +47,10 @@ test('the design report matches its Git fixture and links to readable evidence',
             await page.locator(`a[href="${id}"]`).first().click();
             assert.equal(await page.locator(':target').getAttribute('id'), id.slice(1));
         }
+        await page.goto(pathToFileURL(join(work, 'proof.html')).href + '#e5');
+        await page.reload();
+        await page.locator('#e5').waitFor({ state: 'visible', timeout: 3000 });
+        assert.equal(await page.locator('details[open]').count(), 1);
         await page.close();
     }
 });

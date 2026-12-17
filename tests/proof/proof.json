@@ -1,5 +1,5 @@
 {
-  "proof_version": "0.3.1",
+  "proof_version": "0.3.2",
   "subject": {
     "name": "Dana Example",
     "identities": [
@@ -24,7 +24,7 @@
     },
     "project": {
       "first_commit": "2026-05-01",
-      "description": "A fictional UI kit for teams building components in Storybook.",
+      "description": "Dana designed the colors and logo for a fictional UI kit and documented its primary button.",
       "name": "Forma design system"
     }
   },
@@ -69,18 +69,25 @@
   "claims": [
     {
       "id": "c1",
-      "claim": "Defined the primary, secondary, text and background colors in CSS.",
+      "claim": "Defined a shared palette in CSS so designers and developers can refer to colors by their role in the interface.",
       "category": "design",
       "confidence": 0.6,
       "authorship": "unknown",
       "evidence_refs": [
         "e1",
         "e2"
+      ],
+      "title": "Color system",
+      "work_links": [
+        {
+          "label": "Explore the palette",
+          "url": "https://kairevicius.com/blog/proof/example/forma.html#palette"
+        }
       ]
     },
     {
       "id": "c2",
-      "claim": "Drew the SVG logo in the palette’s indigo and white.",
+      "claim": "Drew a scalable logo that pairs a white check mark with the palette’s primary indigo.",
       "category": "design",
       "confidence": 0.6,
       "authorship": "unknown",
@@ -88,17 +95,31 @@
         "e2",
         "e3",
         "e4"
+      ],
+      "title": "Visual identity",
+      "work_links": [
+        {
+          "label": "View the logo",
+          "url": "https://kairevicius.com/blog/proof/example/forma.html#logo"
+        }
       ]
     },
     {
       "id": "c3",
-      "claim": "Documented the primary button and its label in Storybook.",
+      "claim": "Documented the primary button in Storybook so developers can see which variant and label to use.",
       "category": "documentation",
       "confidence": 0.55,
       "authorship": "unknown",
       "evidence_refs": [
         "e1",
         "e5"
+      ],
+      "title": "Component documentation",
+      "work_links": [
+        {
+          "label": "See the story settings",
+          "url": "https://kairevicius.com/blog/proof/example/forma.html#story"
+        }
       ]
     }
   ],
@@ -139,7 +160,7 @@
     "Changing the CSS variables won’t update the logo’s fixed colors."
   ],
   "provenance": {
-    "generator": "proof-skill/0.3.1",
+    "generator": "proof-skill/0.3.2",
     "environment": {
       "git": "2.54.0 (Apple Git-157)",
       "node": "v24.13.0"

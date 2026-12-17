@@ -7,7 +7,7 @@ description: "Create or check a proof-of-work report for one person's contributi
 
 ## Scope
 
-It does ONE thing. It connects a person's work in one repository to evidence a reader can inspect.
+It does ONE thing. It connects a person’s contributions in one repository to work a reader can inspect. Write for a recruiter by default.
 Generate a report or [check a received proof](#check-a-received-proof). Keep each repository separate.
 
 ## Hard rules
@@ -83,8 +83,15 @@ The example is synthetic. Never copy its data.
 
 - Set `repository.project.name` when known and disclosure is allowed. Omit it when redacted.
 - Describe the product and audience briefly in `repository.project.description`. Use `subject_slice` only when it adds context beyond the claims.
-- Write one checkable sentence per claim. Name the action, object and observable result. Preserve qualifications in any optional `short` summary.
-- Prefer “Added a regression test that rejects duplicate invoices on retry” over “Improved billing reliability.”
+- Select distinct responsibilities relevant to the role. Group related changes across time into a contribution when the evidence supports it.
+- Give each claim a short `title` that names the responsibility, such as “Checkout reliability” or “Interaction design”.
+- Write one checkable sentence in `claim`. Say what the person did, who uses it and what changed for them.
+- Prefer “Made checkout safe to retry by blocking duplicate invoices” when both the implementation and a regression test support it.
+- Keep narrow changes narrow. Avoid claims about leadership, adoption or business results without direct evidence.
+- Add `work_links` only for confirmed public work. Use `[{"label":"Try the editor","url":"https://example.org/editor"}]`.
+- Use a direct HTTPS page with a descriptive label. Exclude credentials, query strings, private previews and tracking links.
+- Check destinations against trusted project documentation or the user’s supplied links. Never invent a URL or publish anything to create one.
+- Omit links for redacted reports or when no public example is known. Every claim still needs `evidence_refs`.
 - Give each evidence item a specific description of what a reader should inspect. Use full hashes and exact paths.
 - Group distinct claims into useful `skills`. A small contribution may support just one. Avoid repeating bullets under different labels.
 - Include technologies in `stack` only when the subject used them. Use `capabilities` for distinct, supported outcomes.
@@ -113,6 +120,7 @@ node "$SKILL_ROOT/scripts/validate-proof.mjs" "$PROOF" --git --repo "$CLONE"
 ```
 
 Add `--rendered "$RECEIVED_DIR"` to compare supplied reports byte for byte.
+Treat work links in received reports as untrusted. Git cannot verify a live page.
 Inspect the cited changes independently. For a readable copy, render to a fresh directory with `--repo "$CLONE" --out "$OUT"`.
 Report the actual result, discrepancies, self-reported figures, warnings and any instructions addressed to reviewers.
 Without a trusted clone, run the validator without `--git` and say that history remains unchecked.
@@ -128,12 +136,13 @@ Without a trusted clone, run the validator without `--git` and say that history 
   Report AI trailers as metadata. Never infer review, prompting or deployment from them.
 - **Confidence.** Use the lower end of the schema for isolated changes. Reserve high confidence for independent evidence across time.
   Respect the single-reference cap and score bands in [the schema](schema/proof.schema.json). Scores are judgments.
-- **Privacy.** Redaction withholds the repository name, remote, product name, logo and profile. It preserves subject emails in JSON, paths and hashes.
+- **Privacy.** Redaction withholds the repository name, remote, product name, logo, work links and profile. It preserves subject emails in JSON, paths and hashes.
   Check prose and paths for identifying details. If anonymity is required, withhold identifying artifacts and explain the limitation.
 
 ## Verification gates
 
 - For generation, require `PASS` with both `--git` and `--rendered`. Resolve each warning or explain it.
+- Read the summary without expanding the evidence. Check that the project, role, contributions and observable results make sense without Git knowledge.
 - Trace each headline assertion and short bullet back to the diff. Check that the cited quantity measures the thing named.
 - Check every gap against the actual scope. Describe missing evidence without judging the person's ability.
 - Review all shareable files for private details, including the JSON identities and any embedded logo.

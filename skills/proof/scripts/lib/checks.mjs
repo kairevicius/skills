@@ -1,3 +1,4 @@
+import { isWorkUrl } from "./work-links.mjs";
 // The semantic checks behind validate-proof.mjs. Every check produces one finding:
 // {class: "trust"|"claim"|"hygiene"|"warn"|"info", scope: "document"|"evidence"|"claim",
 // id?, code, message}. "trust", "claim" and "hygiene" findings fail the proof. A "warn"
@@ -142,8 +143,15 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
     // Link 1: every number in the claim's own text must be traceable to the evidence it
     // cites, and count words are rejected outright so a number can always be traced.
     const citedDescriptions = c.evidence_refs.map((ref) => evidenceById.get(ref)?.description).filter(Boolean);
-    for (const field of ["claim", "short"]) {
-      const text = c[field];
+    const fields = ["claim", "short", "title"].map(key => [key, c[key]]);
+    for (const [i, link] of (c.work_links ?? []).entries()) {
+      if (doc.repository.redacted)
+        fail("claim", c.id, "hygiene", "redacted_work_link", "Omit work links from redacted reports.");
+      if (!isWorkUrl(link.url))
+        fail("claim", c.id, "hygiene", "invalid_work_link", "Use a public HTTPS page without credentials or a query string.");
+      fields.push([`work_links[${i}].label`, link.label]);
+    }
+    for (const [field, text] of fields) {
       if (typeof text !== "string") continue;
       for (const tok of missingNumbers(text, citedDescriptions))
         fail("claim", c.id, "claim", "number_uncited", `claim ${c.id}.${field}: "${tok.raw}" does not appear in the evidence it cites`);
@@ -259,7 +267,10 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
   collectNarrative("repository.project.subject_slice", r.project?.subject_slice);
   collectNarrative("narrative.authorship", doc.narrative?.authorship);
   collectNarrative("provenance.notes", doc.provenance.notes);
-  doc.claims.forEach((c) => { collectNarrative(`claim ${c.id}`, c.claim); collectNarrative(`claim ${c.id}.short`, c.short); });
+  for (const c of doc.claims) {
+    for (const key of ["claim", "short", "title"]) collectNarrative(`claim ${c.id}.${key}`, c[key]);
+    for (const link of c.work_links ?? []) collectNarrative(`claim ${c.id} link`, link.label);
+  }
   doc.evidence.forEach((e) => collectNarrative(`evidence ${e.id}`, e.description));
   doc.gaps.forEach((g, i) => collectNarrative(`gaps[${i}]`, g));
   (doc.capabilities ?? []).forEach((c) => collectNarrative(`capability "${c.label}"`, c.label));
@@ -559,7 +570,7 @@ export async function runChecks(doc, { repo = null, gitMode = false } = {}) {
       // must be backed by at least half the cited evidence's ownership share; words git
       // has no way to check at all (leadership, mentoring) get a warning of their own.
       for (const c of doc.claims) {
-        const text = lower([c.claim, c.short].join(" "));
+        const text = lower([c.claim, c.short, c.title, ...(c.work_links ?? []).map(link => link.label)].join(" "));
         const exclusivityHit = findWordHit(text, EXCLUSIVITY_WORDS);
         if (exclusivityHit) {
           const ownerships = c.evidence_refs.map((ref) => ownership.get(ref)).filter(Boolean);

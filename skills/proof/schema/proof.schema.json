@@ -19,7 +19,7 @@
     "proof_version": {
       "type": "string",
       "pattern": "^0\\.3\\.[0-9]+$",
-      "default": "0.3.1",
+      "default": "0.3.2",
       "description": "Version of this schema the document conforms to. `pattern` is the range the skill accepts; `default` is the version the skill currently emits. Both are read from this file; no other copy exists."
     },
     "subject": {
@@ -278,6 +278,27 @@
             "maxLength": 400,
             "description": "One falsifiable sentence about a demonstrated capability. Counts are written as digits, and every number must appear in the description of evidence the claim cites."
           },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "\\S",
+            "description": "A concise area of responsibility, such as Interaction design. Use the claim for the action and result."
+          },
+          "work_links": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "Optional public examples a reader can inspect. Omit for redacted work. These never replace evidence_refs.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "url"],
+              "properties": {
+                "label": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "\\S" },
+                "url": { "type": "string", "maxLength": 512, "pattern": "^https://" }
+              }
+            }
+          },
           "short": {
             "type": "string",
             "minLength": 1,
@@ -313,7 +334,7 @@
             "type": "number",
             "minimum": 0.5,
             "maximum": 1,
-            "description": "The subject's self-assessed confidence. Claims below 0.5 are not emitted. A claim backed by a single commit, file, or test reference caps at 0.6."
+            "description": "An estimate of how strongly the evidence supports this claim. Claims below 0.5 are not emitted. A claim backed by a single commit, file, or test reference caps at 0.6."
           },
           "authorship": {
             "enum": ["hand_authored", "ai_directed", "mixed", "unknown"],
