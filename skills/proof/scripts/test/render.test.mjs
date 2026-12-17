@@ -124,15 +124,15 @@ test("a report names the project and presents each contribution once before veri
   doc.claims[0].claim = "Added file export.";
   doc.skills.push({ ...doc.skills[0], name: "Another skill" });
   for (const report of [renderHtml(doc), renderMarkdown(doc)]) {
-    assert.ok(report.indexOf("Example project") < report.indexOf("Contributions"));
+    assert.ok(report.indexOf("Example project") < report.indexOf("Selected contributions"));
     assert.equal(report.split("Added file export.").length, 2);
     assert.ok(report.indexOf("Added file export.") < report.indexOf("Sources"));
-    assert.ok(report.indexOf("Sources") < report.indexOf("Report details and verification"));
+    assert.ok(report.indexOf("Git evidence and scope") < report.indexOf("Sources"));
     assert.doesNotMatch(report, /█|░/);
   }
   doc.repository.redacted = true;
   const header = renderHtml(doc).split("<header>")[1].split("</header>")[0];
-  for (const intro of [header, renderMarkdown(doc).split("## Contributions")[0]]) {
+  for (const intro of [header, renderMarkdown(doc).split("## Selected contributions")[0]]) {
     assert.ok(!intro.includes("Example project"));
     assert.equal(intro.split(doc.subject.name).length, 2);
   }
@@ -145,7 +145,7 @@ test("paths with the same filename remain distinguishable in a contribution", ()
     { id: "e81", type: "file", ref: "cli/index.ts", description: "Second file." }
   );
   doc.claims[0].evidence_refs = ["e80", "e81"];
-  const row = rowFor(renderHtml(doc), doc.claims[0].id);
+  const row = renderHtml(doc).split('class="citation">')[1].split("</p>")[0];
   assert.ok(row.includes(">web/index.ts</a>"));
   assert.ok(row.includes(">cli/index.ts</a>"));
 });
@@ -198,7 +198,7 @@ test("the markdown and HTML trust-note sentences are identical modulo markup, wi
 test("contribution rows carry id=\"cN\" for the :target highlight", () => {
   const html = renderHtml(example);
   for (const claim of example.claims) {
-    assert.ok(html.includes(`<tr id="${claim.id}">`), `missing id anchor for ${claim.id}`);
+    assert.ok(html.includes(`<li id="${claim.id}">`), `missing id anchor for ${claim.id}`);
   }
 });
 
@@ -344,4 +344,46 @@ test("headlines preserve names and capabilities link to their claims without inf
   delete doc.capabilities;
   assert.doesNotMatch(renderHtml(doc), /Demonstrated capabilities/);
   assert.doesNotMatch(renderMarkdown(doc), /Demonstrated capabilities/);
+});
+
+test("work links appear beside the claim and Git evidence stays in the disclosure", () => {
+  const doc = clone(example);
+  doc.repository.redacted = false;
+  doc.repository.name = "Demo";
+  const claim = doc.claims[0];
+  claim.title = "Interface design";
+  claim.work_links = [
+    { label: "Try the editor", url: "https://example.org/editor#try" },
+    { label: "Read the guide", url: "https://example.org/docs" },
+  ];
+  const [intro, details] = renderHtml(doc).split("<details>");
+  assert.ok(intro.includes(claim.title));
+  for (const { label, url } of claim.work_links) {
+    assert.ok(intro.includes(`href="${url}" target="_blank" rel="noopener noreferrer">${label}`));
+    assert.ok(renderMarkdown(doc).includes(`[${label}](${url})`));
+  }
+  assert.ok(!intro.includes(doc.evidence[0].ref));
+  assert.ok(details.includes(doc.evidence[0].ref));
+  assert.ok(details.includes(doc.gaps[0]));
+  assert.match(details, /href="#c1"/);
+  assert.match(details, /href="#e1"/);
+  assert.ok(!details.includes(claim.claim));
+});
+
+test("omit redacted and unsafe work links even when calling the renderers directly", () => {
+  const doc = clone(example);
+  const c = doc.claims[0];
+  c.work_links = [{ label: "Private destination", url: "https://example.org/secret" }];
+  for (const render of [renderHtml, renderMarkdown]) {
+    assert.doesNotMatch(render(doc), /Private destination|example.org/);
+  }
+  doc.repository.redacted = false;
+  c.title = "Demo <iframe> [x](bad)";
+  c.work_links[0].url = "https://example.org/evil)![x](bad)";
+  assert.doesNotMatch(renderHtml(doc), /<iframe>|Private destination/);
+  assert.doesNotMatch(renderMarkdown(doc), /<iframe>|Private destination/);
+  delete c.title;
+  delete doc.capabilities;
+  assert.ok(renderHtml(doc).includes(doc.skills[0].name));
+  assert.ok(renderMarkdown(doc).includes(doc.skills[0].name));
 });

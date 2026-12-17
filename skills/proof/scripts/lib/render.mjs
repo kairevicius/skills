@@ -1,3 +1,5 @@
+import { isWorkUrl } from "./work-links.mjs";
+
 // Renders proof.md and proof.html as pure functions of a validated proof.json
 // document. Both renderers read the same document and share every helper
 // below, so the two reports can never drift from each other or from the data.
@@ -244,6 +246,19 @@ function trustNote(command) {
 
 const CHECK_COMMAND = 'node "$SKILL_ROOT/scripts/validate-proof.mjs" proof.json --git';
 
+// Older proofs have no title. Prefer the author’s own grouping when possible.
+function contributionTitle(doc, claim) {
+  const covers = entry => entry.claim_refs.includes(claim.id);
+  const category = claim.category.replaceAll("_", " ");
+  return claim.title || doc.capabilities?.find(covers)?.label || doc.skills.find(covers)?.name ||
+    (category === "other" ? "Project work" : category[0].toUpperCase() + category.slice(1));
+}
+
+function workLinks(doc, claim) {
+  if (doc.repository.redacted) return [];
+  return (claim.work_links ?? []).filter(link => isWorkUrl(link.url));
+}
+
 /* ---------------------------------- markdown ---------------------------------- */
 
 export function renderMarkdown(doc) {
@@ -257,18 +272,24 @@ export function renderMarkdown(doc) {
     `# Proof of work — ${mdText(title)}`,
     byline,
     mdProfileLine(doc),
-    `${workDates(repository)} · ${workCounts(doc)}`,
+    workDates(repository),
     repository.project && mdText(repository.project.description),
     repository.project?.subject_slice && mdText(repository.project.subject_slice),
-    "## Contributions",
-    claims.map(c => `- **${c.id}** ${mdText(c.claim)} (${c.evidence_refs.join(", ")})`).join("\n"),
+    "## Selected contributions",
   ];
-
+  for (const [i, claim] of claims.entries()) {
+    sections.push(`### ${claimNumber(i)} ${mdText(contributionTitle(doc, claim))}`, mdText(claim.claim));
+    const links = workLinks(doc, claim).map(link => `[${mdText(link.label)}](${link.url})`);
+    if (links.length) sections.push(links.join(" · "));
+  }
+  sections.push("## Git evidence and scope", workCounts(doc),
+    claims.map((c, i) => `- ${claimNumber(i)} · ${c.id} — ${c.evidence_refs.join(", ")}`).join("\n"),
+    "### Sources", evidenceTableMd(doc));
   const authorship = authorshipNarrative(doc);
-  if (authorship) sections.push("## Authorship", mdText(authorship));
-  if (doc.gaps.length) sections.push("## What the evidence leaves open", doc.gaps.map(g => `- ${mdText(g)}`).join("\n"));
+  if (authorship) sections.push("### Authorship", mdText(authorship));
+  if (doc.gaps.length) sections.push("### What the evidence leaves open", doc.gaps.map(g => `- ${mdText(g)}`).join("\n"));
 
-  sections.push("## Sources", evidenceTableMd(doc), "## Report details and verification",
+  sections.push("### Verification",
     `**How to read this.** ${trustNote("`" + CHECK_COMMAND + "`")}`,
     `${mdText(repoLabelForFacts(doc))} · ${coverage(doc)}`, mdText(projectFactsLine(doc)));
   if (doc.stack?.length) {
@@ -279,11 +300,11 @@ export function renderMarkdown(doc) {
       doc.capabilities.map(c => `- ${mdText(c.label)} (${c.claim_refs.join(", ")})`).join("\n"));
   }
   if (doc.skills.length) {
-    sections.push("### Skills · self-assessed",
+    sections.push("### Skills and evidence strength",
       doc.skills.map(s => `- ${mdText(s.name)} · ${levelLabel(s.level)} (${s.claim_refs.join(", ")})`).join("\n"));
   }
   sections.push([
-    "| id | category | authorship | self-assessed confidence |",
+    "| id | category | authorship | estimated confidence |",
     "|----|----------|------------|------------------------:|",
     ...claims.map(c => `| ${c.id} | ${c.category} | ${c.authorship} | ${c.confidence.toFixed(2)} |`),
   ].join("\n"), "### Provenance", provenanceParagraphMd(doc));
@@ -348,6 +369,7 @@ export function renderHtml(doc, { logoSvg = null } = {}) {
   parts.push('<meta charset="utf-8">');
   parts.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
   parts.push('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">');
+  parts.push('<meta name="referrer" content="no-referrer">');
   parts.push(`<title>${docTitle}</title>`);
   parts.push(`<style>${CSS}</style>`);
   parts.push("</head>");
@@ -355,8 +377,6 @@ export function renderHtml(doc, { logoSvg = null } = {}) {
   parts.push("<main>");
   parts.push(renderHeaderHtml(doc, title, logo));
   parts.push(renderContributions(doc));
-  parts.push(renderLimits(doc));
-  parts.push(renderSources(doc));
   parts.push(renderDetails(doc));
   parts.push("</main>");
   parts.push("</body>");
@@ -458,37 +478,25 @@ function refLabel({ type, ref }) {
   return ref;
 }
 
-const PATH_TYPES = new Set(["file", "test", "document", "asset", "directory"]);
-
-function sourceLinks(ids, evidence) {
-  // Put the artifact ahead of its commit. Use the full path if basenames collide.
-  const entries = ids.map(id => evidence.get(id)).filter(Boolean);
-  const isPath = item => PATH_TYPES.has(item.type);
-  entries.sort((a, b) => Number(isPath(b)) - Number(isPath(a)));
-  return entries.map(item => {
-    const ref = refLabel(item);
-    const leaf = isPath(item) ? ref.split("/").at(-1) : ref;
-    const label = leaf && !entries.some(other => other !== item && other.ref.split("/").at(-1) === leaf) ? leaf : ref;
-    const kind = isPath(item) ? "file" : item.type.startsWith("commit") ? "commit" : "other";
-    const text = escapeHtml(item.description);
-    return `<a class="${kind}" href="#${item.id}" title="${text}" aria-label="${escapeHtml(label)} — ${text}">${escapeHtml(label)}</a>`;
-  }).join(" ");
-}
-
 function claimNumber(index) {
   return String(index + 1).padStart(2, "0");
 }
 
 function renderContributions(doc) {
-  const evidence = new Map(doc.evidence.map(item => [item.id, item]));
-  const rows = doc.claims.map((claim, i) =>
-    `      <tr id="${claim.id}"><th scope="row">${claimNumber(i)}</th><td>${escapeHtml(claim.claim)}<div class="links">${sourceLinks(claim.evidence_refs, evidence)}</div></td></tr>`
-  );
+  const rows = doc.claims.map((claim, i) => {
+    const examples = workLinks(doc, claim).map(({ label, url }) =>
+      `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} <span aria-hidden="true">↗</span></a>`
+    );
+    return `    <li id="${claim.id}">
+      <h3><span aria-hidden="true">${claimNumber(i)}</span>${escapeHtml(contributionTitle(doc, claim))}</h3>
+      <p>${escapeHtml(claim.claim)}</p>${examples.length ? `\n      <div class="examples">${examples.join(" ")}</div>` : ""}
+    </li>`;
+  });
   return `  <section class="work">
-    <div class="heading"><h2 id="work">Contributions</h2><span>${workCounts(doc)}</span></div>
-    <table aria-labelledby="work"><tbody>
+    <h2>Selected contributions</h2>
+    <ol role="list">
 ${rows.join("\n")}
-    </tbody></table>
+    </ol>
   </section>`;
 }
 
@@ -496,8 +504,8 @@ function renderLimits(doc) {
   const authorship = authorshipNarrative(doc);
   const gaps = doc.gaps.map(gap => `<li>${escapeHtml(gap)}</li>`).join("");
   return [
-    authorship && `  <section><h2>Authorship</h2><p>${escapeHtml(authorship)}</p></section>`,
-    gaps && `  <section><h2>What the evidence leaves open</h2><ul>${gaps}</ul></section>`,
+    authorship && `  <h3>Authorship</h3><p>${escapeHtml(authorship)}</p>`,
+    gaps && `  <h3>What the evidence leaves open</h3><ul>${gaps}</ul>`,
   ].filter(Boolean).join("\n");
 }
 
@@ -508,12 +516,12 @@ function renderSources(doc) {
     const label = href ? `<a href="${escapeHtml(href)}">${ref}</a>` : ref;
     return `      <tr id="${item.id}"><th scope="row"><code>${label}</code></th><td>${escapeHtml(item.description)}</td></tr>`;
   });
-  return `  <section class="sources">
-    <h2 id="sources">Sources</h2>
+  return `  <div class="sources">
+    <h3 id="sources">Sources</h3>
     <table aria-labelledby="sources"><tbody>
 ${rows.join("\n")}
     </tbody></table>
-  </section>`;
+  </div>`;
 }
 
 function renderDetails(doc) {
@@ -522,7 +530,12 @@ function renderDetails(doc) {
   const refs = ids => ids.map(id => `<a href="#${id}">${escapeHtml(labels.get(id))}</a>`).join(", ");
   const lines = [
     '  <details>',
-    '    <summary>Report details and verification</summary>',
+    '    <summary>Git evidence and scope</summary>',
+    `    <p class="counts">${workCounts(doc)}</p>`,
+    ...doc.claims.map(c => `    <p class="citation">${refs([c.id])} ${escapeHtml(contributionTitle(doc, c))} · ${refs(c.evidence_refs)}</p>`),
+    renderSources(doc),
+    renderLimits(doc),
+    "    <h3>Verification</h3>",
     `    <p class="note"><b>How to read this.</b> ${trustNote("<code>" + CHECK_COMMAND + "</code>")}</p>`,
   ];
   const repo = doc.repository;
@@ -535,10 +548,10 @@ function renderDetails(doc) {
   if (doc.stack?.length) lines.push("    <h3>Tools</h3><p>" + doc.stack.map(s => `${escapeHtml(s.name)} (${refs(s.evidence_refs)})`).join(" · ") + "</p>");
   if (doc.capabilities?.length) lines.push("    <h3>Demonstrated capabilities</h3><p>" + doc.capabilities.map(c => `${escapeHtml(c.label)} (${refs(c.claim_refs)})`).join(" · ") + "</p>");
   if (doc.skills.length) {
-    lines.push("    <h3>Skills · self-assessed</h3>");
+    lines.push("    <h3>Skills and evidence strength</h3>");
     for (const skill of doc.skills) lines.push(`    <p>${escapeHtml(skill.name)} · ${escapeHtml(levelLabel(skill.level))} (${refs(skill.claim_refs)})</p>`);
   }
-  lines.push("    <h3>Authorship and self-assessed confidence</h3>");
+  lines.push("    <h3>Authorship and estimated confidence</h3>");
   for (const c of doc.claims) {
     lines.push(`    <p>${refs([c.id])} · ${escapeHtml(c.category.replaceAll("_", " "))} · Authorship ${escapeHtml(c.authorship.replaceAll("_", " "))} · ${c.confidence.toFixed(2)}</p>`);
   }
@@ -556,7 +569,7 @@ const CSS = `
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font: 1rem/1.5 system-ui, sans-serif; color: var(--ink); background: white; -webkit-font-smoothing: antialiased; }
-  main { width: min(100% - 6rem, 40rem); margin: 0 auto; padding: 3.25rem 0 2.5rem; overflow-wrap: anywhere; }
+  main { width: min(100% - 6rem, 40rem); margin: 0 auto; padding: 2.5rem 0; overflow-wrap: anywhere; }
   ::selection { background: #dce5fc; }
   a { color: var(--link); text-underline-offset: .21em; text-decoration-color: #b6c4e7; }
   a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
@@ -565,69 +578,65 @@ const CSS = `
   h1, h2, h3 { text-wrap: balance; break-after: avoid; }
   p, li { text-wrap: pretty; }
   code { font: .8125rem/1.5 var(--mono); }
-  .masthead, .heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--quiet); }
+  .masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--quiet); }
   .masthead span:first-child { display: inline-flex; gap: .65rem; align-items: center; color: var(--ink); font-weight: 600; }
   .masthead span:first-child::before { content: ""; height: 1em; width: .3em; background: currentColor; transform: skew(-20deg); box-shadow: .44em 0, .88em 0; margin-right: .9em; margin-left: .18em; }
-  h1 { font-size: clamp(1.875rem, 5vw, 2.375rem); line-height: 1.12; letter-spacing: -.045em; margin-top: 2.5rem; }
+  h1 { font-size: clamp(1.875rem, 5vw, 2.375rem); line-height: 1.12; letter-spacing: -.045em; margin-top: 2rem; }
   .mark { max-height: 1em; max-width: 3em; margin-right: .35em; vertical-align: bottom; }
   .byline { margin-top: .75rem; color: var(--secondary); font-size: .9375rem; }
   .byline strong { color: var(--ink); font-weight: 500; }
   .dot { padding: 0 .25em; }
   .intro { margin-top: 1.1rem; color: var(--secondary); line-height: 1.55; }
-  section, details { border-top: 1px solid var(--rule); padding-top: 1.4rem; margin-top: 2rem; }
-  h2 { font-size: 1rem; color: var(--ink); letter-spacing: -.02em; }
-  table { width: 100%; border-spacing: 0; text-align: left; }
+  section, details { border-top: 1px solid var(--rule); padding-top: 1.3rem; margin-top: 1.55rem; }
+  h2 { font-size: .875rem; color: var(--secondary); font-weight: 500; }
+  ol { list-style: none; }
+  ol li, tr { break-inside: avoid; scroll-margin-top: 1.5rem; }
+  ol li:target, tr:target { background: var(--highlight); outline: .4rem solid var(--highlight); }
+  ol li { position: relative; margin-top: 1.16rem; padding-left: 2.55rem; }
+  ol li + li { margin-top: 1.42rem; }
+  ol h3 { margin: 0; font-size: 1.0625rem; letter-spacing: -.02em; }
+  ol h3 span { position: absolute; left: 0; font: .8125rem/1.5rem var(--mono); color: var(--quiet); }
+  ol p { margin-top: .22rem; color: #3e4146; }
+  .examples { display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin-top: .42rem; }
+  .examples a { font-size: .875rem; font-weight: 500; text-decoration: none; line-height: 1.6rem; }
+  .examples a:hover { text-decoration: underline; }
+  .examples span { font-size: .92em; }
+  ul { padding-left: 1.1rem; margin-top: .5rem; }
+  ul li + li { margin-top: .4rem; }
+  table { width: 100%; margin-block: .5rem -.5rem; border-spacing: 0; text-align: left; }
   th, td { vertical-align: top; font-weight: 400; padding-block: .5rem; }
-  table { margin-block: .5rem -.5rem; }
-  tr { break-inside: avoid; scroll-margin-top: 1.5rem; }
-  tr:target { background: var(--highlight); outline: .4rem solid var(--highlight); }
-  .work table { table-layout: fixed; }
-  .work th { width: 2.5rem; font: .8125rem/1.5rem var(--mono); color: var(--quiet); }
-  .work td { text-wrap: pretty; }
-  .links { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: .25rem; }
-  .links a { font: .8125rem/1.8 var(--mono); max-width: 100%; display: inline-flex; gap: .45rem; align-items: center; text-decoration: none; }
-  .links a:hover { text-decoration: underline; }
-  .links a::before { content: ""; flex: none; }
-  .links .file::before { width: .64em; height: .86em; border: 1px solid; border-radius: 2px; background: linear-gradient(currentColor 0 0) 50% 65% / 55% 1px no-repeat; }
-  .links .commit { background: linear-gradient(currentColor 0 0) 0 center / 1.15em 1px no-repeat; }
-  .links .commit::before { width: .48em; height: .48em; border: 1px solid; border-radius: 50%; background: white; margin-inline: .25em; }
-  .links .other::before { content: "↳"; }
-  section p, ul { margin-top: .75rem; color: var(--secondary); font-size: .9375rem; }
-  ul { padding-left: 1.1rem; }
-  li { padding-left: .2rem; }
-  li + li { margin-top: .4rem; }
-  li::marker { color: var(--quiet); }
   .sources table { table-layout: fixed; font-size: .875rem; color: var(--secondary); }
   .sources th { width: 40%; padding-right: 1.25rem; color: var(--ink); }
   details { font-size: .875rem; color: var(--secondary); }
-  summary { cursor: pointer; font-weight: 500; color: var(--ink); }
+  summary { line-height: 1.8; cursor: pointer; font-weight: 500; color: var(--ink); }
   details p { margin-top: .45rem; }
   h3 { margin-top: 1.5rem; font-size: inherit; color: var(--ink); }
-  .note { margin-top: 1rem; }
+  .counts { margin-block: 1rem; }
   .note code { display: block; padding: .6rem .8rem; margin-block: .6rem; background: #f5f6f7; border-radius: .35rem; }
   .activity { position: relative; height: 3rem; margin: 1rem 0 .25rem; border-bottom: 1px solid var(--rule); }
   .activity i { position: absolute; bottom: 0; background: var(--link); border-right: 1px solid white; }
   .activity-caption { font-size: .8125rem; }
   @media screen and (max-width: 640px) {
     main { width: calc(100% - 2.5rem); padding-block: 1.75rem; }
-    h1 { margin-top: 2rem; }
     .byline strong { display: block; }
     .dot { display: none; }
-    .work th { width: 2rem; }
-    .links a { min-height: 2rem; }
+    ol li { padding-left: 0; }
+    ol h3 { padding-left: 1.9rem; }
+    .examples { gap: 0 1rem; }
+    .examples a { line-height: 2rem; }
     .sources table, .sources tbody, .sources tr, .sources td, .sources th { display: block; width: 100%; }
     .sources th { padding: .5rem 0 0; }
     .sources td { padding-top: .25rem; }
   }
   @media print {
     @page { margin: 14mm; }
-    :root { font-size: 13px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    :root { font-size: 15px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     main { width: 100%; padding: 0; }
     section, details { margin-top: 1.3rem; padding-top: 1rem; }
     h1 { margin-top: 1.25rem; }
     th, td { padding-block: .35rem; }
     details:not([open]) { display: none; }
     summary { list-style: none; }
-    a { color: inherit; }
+    details a { color: inherit; }
   }
 `;

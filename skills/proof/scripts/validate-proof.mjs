@@ -102,7 +102,8 @@ if (errors.length > 0) {
   for (const e of errors) console.error(`  - ${e}`);
   process.exit(1);
 }
-const parts = [`${doc.claims.length} claims`, `${doc.evidence.length} evidence items`, `${doc.skills.length} skills`, `${doc.gaps.length} gaps`];
+const count = (items, label) => `${items.length} ${label}${items.length === 1 ? "" : "s"}`;
+const parts = [count(doc.claims, "claim"), count(doc.evidence, "evidence item"), count(doc.skills, "skill"), count(doc.gaps, "gap")];
 if (gitMode)
   parts.push(
     `git: ${stats.gitResolved} resolved, ${stats.gitSkipped} skipped (metric/pattern)`,

@@ -1,5 +1,5 @@
 {
-  "proof_version": "0.3.1",
+  "proof_version": "0.3.2",
   "subject": {
     "name": "Ada Example",
     "identities": ["ada@example.dev"],
@@ -87,6 +87,7 @@
   "claims": [
     {
       "id": "c1",
+      "title": "Shared billing types",
       "claim": "Defined a shared event type that the API and web app use to distinguish billing events.",
       "short": "Defined billing event types shared by the API and web app.",
       "category": "architecture",
@@ -96,6 +97,7 @@
     },
     {
       "id": "c2",
+      "title": "Ingestion migration",
       "claim": "Converted ingestion modules to strict TypeScript and updated their tests.",
       "short": "Migrated ingestion modules and tests to strict TypeScript.",
       "category": "refactoring",
@@ -105,6 +107,7 @@
     },
     {
       "id": "c3",
+      "title": "Component design",
       "claim": "Applied a shared variant API across React component files and added examples of how to select a variant.",
       "short": "Applied a shared variant API to React components and documented its use.",
       "category": "framework",
@@ -171,7 +174,7 @@
     "The component examples show visual variants. I found no keyboard navigation tests alongside them."
   ],
   "provenance": {
-    "generator": "proof-skill/0.3.1",
+    "generator": "proof-skill/0.3.2",
     "model": "claude-fable-5",
     "environment": { "git": "2.54.0", "node": "v24.13.0" },
     "notes": "Synthetic example with placeholder commit hashes. Use document-only validation for this file."

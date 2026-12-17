@@ -5,6 +5,12 @@ document must contain, what the validator rejects, what the scripts emit.
 `schema/proof.schema.json` holds the accepted range (`proof_version.pattern`)
 and the current version (`proof_version.default`); nothing else does.
 
+## 0.3.2
+
+- Reports lead with named contributions and optional links to public work. Git evidence and limits follow in a disclosure in HTML.
+- Claims accept optional `title` and `work_links`. Redacted reports exclude work links. Existing 0.3.x reports need no new fields.
+- Regenerate older HTML and Markdown before checking their bytes with `--rendered`.
+
 ## After 0.3.1 — single-project reports
 
 - Both formats show each contribution once with its sources. HTML keeps verification and assessments in an expandable section.
