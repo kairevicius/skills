@@ -2,14 +2,13 @@
 
 Agent skills that turn design decisions and git history into results you can check.
 
-[Browse the site](https://kairevicius.github.io/skills/) · [Optical balance write-up](https://kairevicius.github.io/skills/optical-balance/write-up.html) · [Live demo](https://kairevicius.github.io/skills/optical-balance/demo.html)
+[Browse the skills](https://kairevicius.com/skills) · [Optical balance write-up](https://kairevicius.com/blog/optical-balance) · [Live demo](https://kairevicius.com/blog/optical-balance/demo.html)
 
 ## What they do
 
 - **Optical balance** estimates the visual center and perceived size of logos and icons, gives you a CSS offset, and checks the rendered result. Its heuristic does not prove human preference.
 - **Logo tile** bakes company logos into one even 256px tile and sets the shape, the edge and the initials fallback for the render. It centers plated marks with optical balance.
 - **Proof** turns one person's git history into a CV-style report whose claims cite commits and files. Check the counts against a clone and see which figures come only from commit titles.
-- **Character sheet** turns photos of a real person into 13 studio views with the same face, clothes and light. It is user-invoked and makes paid Gemini image calls.
 - **Soft CAD objects** models product objects in Blender and renders them in one locked look: pastel blue, one blue-gray outline, no shadows. It needs Blender 5.2.
 
 They work with any agent that reads skills, including Claude Code, Codex, Cursor, OpenCode, and Gemini CLI.
@@ -64,15 +63,14 @@ This starts a new `proof/proof.json` with the measured fields filled in. Follow 
 
 ## Reference
 
-- [optical-balance](./skills/optical-balance/SKILL.md) — measurement workflow, commands, and limits. [Site](https://kairevicius.github.io/skills/optical-balance/).
-- [logo-tile](./skills/logo-tile/SKILL.md) — verdicts, the bake, and the render rules for company logos. [Site](https://kairevicius.github.io/skills/logo-tile/).
-- [proof](./skills/proof/SKILL.md) — extraction, validation, rendering, and checking a received proof. [Site](https://kairevicius.github.io/skills/proof/).
-- [character-sheet](./skills/character-sheet/SKILL.md) — views, review checklist, and film cast export. [Site](https://kairevicius.github.io/skills/character-sheet/).
-- [soft-cad-objects](./skills/soft-cad-objects/SKILL.md) — the locked look, the modeling kit, and 15 worked objects. [Site](https://kairevicius.github.io/skills/soft-cad-objects/).
+- [optical-balance](./skills/optical-balance/SKILL.md) — measurement workflow, commands, and limits. [Blog post](https://kairevicius.com/blog/optical-balance).
+- [logo-tile](./skills/logo-tile/SKILL.md) — verdicts, the bake, and the render rules for company logos. [Blog post](https://kairevicius.com/blog/logo-tile).
+- [proof](./skills/proof/SKILL.md) — extraction, validation, rendering, and checking a received proof. [Blog post](https://kairevicius.com/blog/proof).
+- [soft-cad-objects](./skills/soft-cad-objects/SKILL.md) — the locked look, the modeling kit, and 15 worked objects. [Project](https://kairevicius.com/post/soft-cad-objects).
 
 ## Develop
 
-Read [AGENTS.md](AGENTS.md). Only `skills/<name>/` installs; websites and larger sources stay under `sites/`.
+Read [AGENTS.md](AGENTS.md). Only `skills/<name>/` installs. The artwork, fixtures and local previews in `sites/` support the measurement tests.
 
 ```bash
 node scripts/check-repo.mjs
@@ -83,10 +81,11 @@ node sites/optical-balance/build-docs.mjs
 node sites/logo-tile/build-docs.mjs
 node sites/build-docs.mjs
 node scripts/site-smoke.mjs
+node sites/build-redirects.mjs
 ```
 
 Smoke checks require Playwright's Chromium, installed with `npx playwright-core install chromium` from `skills/optical-balance/scripts`.
-Set `OPTICAL_CHROMIUM` to use another Chromium executable. Pages runs the checks before publishing pushes to `main`.
+Set `OPTICAL_CHROMIUM` to use another Chromium executable. The portfolio hosts the public guides. GitHub Pages publishes only the redirects built by `node sites/build-redirects.mjs`. The local `_site/` preview stays out of that deployment.
 
 ## License
 

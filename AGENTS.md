@@ -5,7 +5,8 @@ These rules are for any agent or person who changes this repository. Every agent
 ## Layout
 
 - `skills/<name>/` is the folder that the installer copies. Put only what the skill needs at run time in it: `SKILL.md`, reference files in UPPERCASE such as `METHOD.md`, `agents/openai.yaml`, `scripts/`, and small licensed `fixtures/`.
-- `sites/<name>/` holds the skill's website and its larger sources. It never installs.
+- `sites/<name>/` holds local previews and larger sources for the tests. It never installs.
+- Public guides live on kairevicius.com. Only `_redirects/` from `sites/build-redirects.mjs` ships to GitHub Pages.
 - `.agents/install-block.md` holds the only install wording.
 - `scripts/check-repo.mjs` checks the structure. The Pages workflow runs it on every push.
 

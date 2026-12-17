@@ -52,7 +52,7 @@ jobs:
         run: npm ci && npm test
       - name: Check colour-logo snapshots
         run: node sites/optical-balance/colour-test.mjs
-      - name: Build the sites
+      - name: Build local measurement previews
         run: |
           node sites/optical-balance/build-docs.mjs
           node sites/logo-tile/build-docs.mjs
@@ -61,10 +61,12 @@ jobs:
         run: node sites/optical-balance/browser-test.mjs
       - name: Smoke-check every page
         run: node scripts/site-smoke.mjs
+      - name: Generate redirects to the portfolio
+        run: node sites/build-redirects.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: _redirects
 
   deploy:
     needs: build
