@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import {
     measure, measureFile, toRaw, cropToInk, detectBackground, renderPlacement, renderStrip, renderTile, equalize, offCenter, GATES,
+    centerBlend, CENTER_BLEND, CIRCLE_PLAY_BLEND,
 } from "./lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -46,6 +47,35 @@ test("a play triangle moves right by a twelfth of its width", async () => {
     const m = await measureFile(PLAY, { bg: "255" });
     near(m.offsetPct.x, 100 / 12, 0.5, "offset x %");
     near(m.offsetPct.y, 0, 0.3, "offset y %");
+});
+
+test("centerBlend is 1 only for a play mark in a circular container", () => {
+    assert.equal(centerBlend(), CENTER_BLEND);
+    assert.equal(centerBlend({ shape: "circle" }), CENTER_BLEND);
+    assert.equal(centerBlend({ play: true }), CENTER_BLEND);
+    assert.equal(centerBlend({ shape: "circle", play: true }), CIRCLE_PLAY_BLEND);
+    assert.throws(() => centerBlend({ shape: "pill" }), /unknown shape/);
+    assert.throws(() => centerBlend({ play: "yes" }), /true or false/);
+});
+
+test("a sharp play triangle at blend 1 matches (W - 2r)/6 to 0.01 of the source unit", async () => {
+    const W = 56;
+    const sharp = file("play-56.svg", svg(`<path d="M0 0 L${W} ${W / 2} L0 ${W} Z" fill="#111"/>`, W, W));
+    const m = await measureFile(sharp, { bg: "255", blend: 1 });
+    const offset = m.offset.x * (W / m.width);
+    near(offset, (W - 2 * 0) / 6, 0.01, "Diego Haz sharp r=0");
+});
+
+test("a play triangle at blend 1 moves right by a sixth of its width", async () => {
+    const m = await measureFile(PLAY, { bg: "255", blend: 1 });
+    near(m.offsetPct.x, 100 / 6, 0.5, "offset x %");
+    near(m.offsetPct.y, 0, 0.3, "offset y %");
+});
+
+test("blend 1 on a padded play viewBox still matches a sixth of the ink width", async () => {
+    const padded = file("padded-play.svg", svg(`<path d="M20 20 L140 80 L20 140 Z" fill="#111"/>`, 160, 160));
+    const m = await measureFile(padded, { bg: "255", blend: 1 });
+    near(m.offset.x, m.inkBox.width / 6, 1, "padded sixth");
 });
 
 test("the accent discount applies to a minority of faint ink and not to a second tone", async () => {

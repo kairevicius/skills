@@ -332,7 +332,7 @@ test('printed boxes are rounded, --target takes a relative path, and --help list
  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./optical.mjs', import.meta.url)), 'strip', 'circle-fill.svg', 'star-fill.svg', 'square-fill.svg', '--target', './square-fill.svg', '--grow', '--out', join(tmp, 'target.png')], { encoding: 'utf8', cwd: ICONS });
  assert.equal(r.status, 0, r.stdout + r.stderr);
  const help = cli('--help').stdout;
- for (const flag of ['--export', '--metric', '--grow', '--blend', '--strength']) assert.ok(help.includes(flag), flag);
+ for (const flag of ['--export', '--metric', '--grow', '--blend', '--play', '--strength']) assert.ok(help.includes(flag), flag);
 });
 test('place --json says whether an offset is needed', () => {
  const none = JSON.parse(cli('place', icon('circle'), '--container', '40', '--element', '20', '--json').stdout);
@@ -392,6 +392,41 @@ test('chevron CLI reports the total CSS move and rejects unsupported uses', () =
   const r = cli(...args, chevron);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--chevron/);
+ }
+});
+
+test('play in a circle uses blend 1 and leaves other callers at blend 0.5', async () => {
+ const circled = await renderPlacement(play, { container: 100, element: 60, shape: 'circle', play: true, plate: '#111', fg: '#fff' });
+ assert.equal(circled.blend, 1);
+ assert.equal(circled.play, true);
+ assert.ok(circled.after.pct <= 1);
+ const ordinary = await renderPlacement(play, { container: 100, element: 60, shape: 'circle', plate: '#111', fg: '#fff' });
+ assert.equal(ordinary.blend, 0.5);
+ assert.equal(ordinary.play, false);
+ assert.ok(Math.abs(ordinary.offset.x) < Math.abs(circled.offset.x));
+ const rect = await renderPlacement(play, { container: 100, element: 60, plate: '#111', fg: '#fff' });
+ assert.equal(rect.blend, 0.5);
+ await assert.rejects(renderPlacement(play, { container: 100, element: 60, play: true }), /shape circle/);
+ const override = await renderPlacement(play, { container: 100, element: 60, shape: 'circle', play: true, blend: 0.5, plate: '#111', fg: '#fff' });
+ assert.equal(override.blend, 0.5);
+});
+
+test('play CLI sets blend 1 with --shape circle and check uses the same flag', async () => {
+ const placed = cli('place', play, '--container', '56', '--element', '36', '--shape', 'circle', '--play', '--plate', '#111', '--fg', '#fff', '--json');
+ assert.equal(placed.status, 0, placed.stdout + placed.stderr);
+ const p = JSON.parse(placed.stdout);
+ assert.equal(p.blend, 1);
+ assert.equal(p.play, true);
+ assert.ok(p.needed);
+ const capture = file('play-circle.png', (await renderPlacement(play, { container: 56, element: 36, shape: 'circle', play: true, plate: '#111', fg: '#fff' })).after.png);
+ assert.equal(cli('check', capture, '--bg', '#111', '--play').status, 0);
+ assert.equal(cli('measure', play, '--play', '--json').status, 0);
+ assert.equal(JSON.parse(cli('measure', play, '--play', '--json').stdout)[0].blend, 1);
+ assert.match(cli('place', play, '--container', '56', '--element', '36', '--play').stderr, /--play needs --shape circle/);
+ for (const args of [['strip', '--play'], ['tile', '--play'], ['check', '--spread', '--play']]) {
+  const r = cli(...args, play, ...(args[0] === 'strip' || args[0] === 'tile' ? ['--out', join(tmp, 'play-bad.png')] : []));
+  assert.equal(r.status, 2, args.join(' '));
+  assert.match(r.stderr, /--play/);
  }
 });
 

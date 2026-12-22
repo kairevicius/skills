@@ -56,6 +56,7 @@ No measurement gate substitutes for a participant response.
 
 These icons cannot establish general preference across logos, typefaces, photos, or themes.
 The method remains a heuristic until independent evidence supports broader claims.
+Blend comparisons of 0.5 against 1.0 are a separate protocol. Their participant results live in `skills/optical-balance/EVIDENCE.md`.
 
 ## Files
 

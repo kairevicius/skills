@@ -43,16 +43,22 @@ faint-ink share  Σ alpha where contrast < 0.6  ÷  Σ alpha
 mass             both colour and luma faint shares ≤ 1/3 ? mass centroid : alpha centroid
 extent center    center of the ink box (alpha ≥ 128)
                  bounds integrated across contrast 0.3–0.5 while discounted
-visual center    extent + 0.5 × (mass − extent)
+visual center    extent + blend × (mass − extent)
+                 blend is CENTER_BLEND (0.5) by default
+                 blend is CIRCLE_PLAY_BLEND (1) for a play triangle in a circle
 offset           box center − visual center      positive y moves down
 ```
 
-The two readings fail in opposite directions:
+`centerBlend({ shape, play })` returns the blend to use. The script does not infer a triangle from filenames or pixels. Pass `play: true` with `shape: "circle"`, or pass `--blend` yourself.
+
+The two readings fail in opposite directions against straight edges:
 
 - The extent center ignores where the weight is. A triangle on its box center looks low.
 - The mass centroid ignores where the shape ends. A triangle on its mass centroid looks high.
 
-For a triangle, the two errors are almost equal, so the midpoint is the answer. In exact terms, the mass centroid of a solid triangle is a third of its height above its base. Its box center is at half its height. So, from box centering, the mass centroid moves the triangle up by a sixth of its height. The visual center moves it up by a twelfth.
+For a triangle against a rectangle or rounded square, the two errors are almost equal, so the midpoint is the answer. In exact terms, the mass centroid of a solid triangle is a third of its height above its base. Its box center is at half its height. So, from box centering, the mass centroid moves the triangle up by a sixth of its height. The visual center at blend 0.5 moves it up by a twelfth.
+
+Against a circular rim, all three vertices face a curve rather than two straight vertical edges. Equal rim clearance is the circumcenter, which is the mass centroid of the triangle, so blend is 1. That reading matches Diego Haz's `(W − 2r)/6` to within 0.01 of the source unit on a sharp play triangle (`r = 0`). Reproduce it with `cd scripts && node --test --test-name-pattern="sharp play triangle" test.mjs`. Pixel mass still applies when the viewBox is padded, the path is stroked, the corners are rounded, or the triangle is not equilateral. Keep blend 0.5 for non-triangle marks in circles.
 
 **The accent discount** checks both luma and colour faint shares on the `mass` line. It is for an accent, not for a second tone. When faint ink is more than 1/3 of the ink, the eye reads it with the rest of the mark. A discount would then move the whole mark toward the darker tone.
 
@@ -82,6 +88,19 @@ The multiplier is a design preference from the reviewed example. The [stroke tes
 It measures the final render again. Both `place` and `check` use the existing tolerance against the selected target.
 `chevron.boxErrorPct` retains the ordinary distance to the box center on that same image.
 `chevron.shiftX` uses CSS pixels in `place` and image pixels in `measure` and `check`.
+
+## Play triangles in circular containers
+
+The explicit `play` option selects `CIRCLE_PLAY_BLEND` when the container shape is a circle. It leaves size calculation unchanged.
+Use it only for a single triangular or play-style icon in a circular plate (`rounded-full`, `border-radius: 50%`, or `--shape circle`).
+The script does not infer a triangle from filenames or pixels.
+
+`--play` on `place` requires `--shape circle`. Pass the same `--play` to `check`.
+`--blend` still overrides the selected value, so a comparison of 0.5 against 1.0 stays possible.
+`--play` without a circle, and `--play` on `strip`, `tile`, or `frame`, is rejected.
+
+A circular container is masked before measurement, as before. Blend 1 then places the mass centroid on the plate center.
+See [the blend tests](EVIDENCE.md#play-triangles-in-circular-buttons) for the preference counts and the 0.01 source-unit match.
 
 ## The perceived size
 
@@ -138,7 +157,8 @@ So the gate is a tolerance (1% or less off center), not zero. A residual below o
 | `EXTENT_ALPHA` | 128 | which pixels set the ink box | half opaque, so edge pixels from resampling cannot grow the box |
 | `ACCENT_CONTRAST` | 0.6 | which ink is faint | legacy luma minority guard; retained for two-tone marks, independently of chroma promotion |
 | `ACCENT_MAX_SHARE` | 1/3 | when faint ink stops being an accent | the lighter PayPal blue is 41% of its mark and must keep its full weight |
-| `CENTER_BLEND` | 0.5 | where the visual center sits between extent and mass | box centering and mass centering miss a triangle by almost equal amounts in opposite directions |
+| `CENTER_BLEND` | 0.5 | default visual-center mix of extent and mass | against straight edges, box centering and mass centering miss a triangle by almost equal amounts in opposite directions |
+| `CIRCLE_PLAY_BLEND` | 1 | play triangle in a circular container | equal rim clearance is the mass centroid; `centerBlend({ shape: "circle", play: true })` returns this value |
 | size power | 0.5 | how strongly a set is equalized | it makes perceived sizes equal at one ink height; the icon-set calibration in [EVIDENCE.md](EVIDENCE.md) checks the equation, not human preference |
 | `DEFAULT_RASTER_EDGE` | 1024px | the raster size of vector input | a fixed size, so that one SVG always gives one result; no experiment set this value |
 

@@ -30,6 +30,65 @@ Inspect `chevrons.json` and `chevrons-2x.png` in the output folder. The 1× resu
 The browser test checks mirrored translations and movement toward the tip at 2× and 4×.
 These results measure agreement with the chosen target. They cannot establish a preferred shift for every viewer or glyph.
 
+## Play triangles in circular buttons
+
+Two blind preference rounds on 22 December 2026 compared `blend = 0.5` with `blend = 1.0`.
+Paulius judged 8 pairs per round in light mode, following the repository file `docs/optical-balance/KIT.md`.
+Each pair asked which placement looked more centered: left, right, or equal.
+The kit in this repository generates heuristic-versus-box and heuristic-versus-mass stimuli.
+These rounds instead compared the two blend values on circular play buttons and on other asymmetric icons.
+
+The geometric identity below is independent of those judgments.
+A sharp play triangle at blend 1 matches Diego Haz's `(W − 2r)/6` with `r = 0`.
+Reproduce it from the skill folder:
+
+```
+(cd scripts && node --test --test-name-pattern="sharp play triangle" test.mjs)
+(cd scripts && node --test --test-name-pattern="play triangle at blend 1" test.mjs)
+```
+
+Place a triangular icon on a circular plate with the selected blend:
+
+```
+node scripts/optical.mjs place fixtures/icons/triangle-fill.svg --container 56 --element 36 --shape circle --play --plate '#111' --fg '#fff' --json
+```
+
+`--play` requires `--shape circle`. Pass the same `--play` to `check`.
+`--blend` still overrides, so a pair of 0.5 against 1.0 can be regenerated.
+
+### Round 1 — play triangles (`blend = 0.5` vs `blend = 1.0`)
+
+Circular buttons, six pairs: sharp `r = 0`, medium `r = 12%W`, heavy `r = 22%W`; dark and light plates; 56 pt and 36 pt.
+
+| set | pairs | preferred `blend = 1.0` | preferred `blend = 0.5` |
+|---|---:|---:|---:|
+| circular play buttons | 6 | 6 | 0 |
+| rounded-square control (56 pt, radius 12, sharp play) | 1 | 0 | 1 |
+| identical tie control (dark circle 56 pt, both `blend = 0.5`) | 1 | forced-choice R | — |
+
+On every circular play variant, blend 1.0 matched Diego Haz's `(W − 2r)/6` to within 0.01 pt.
+The rounded-square control preferred the default blend 0.5, so the circle rule does not apply to rectangular plates.
+
+### Round 2 — non-triangle asymmetric icons in circular buttons
+
+Circular buttons, six pairs: filled fast-forward (0.72 pt separation), filled paper-plane send (0.77 pt diagonal), bold arrow-right (0.88 pt), curved reply arrow (0.30 pt), dark and light stroked chevron-right (0.16 pt).
+
+| set | pairs | preferred `blend = 0.5` | preferred `blend = 1.0` |
+|---|---:|---:|---:|
+| circular non-triangle icons | 6 | 5 | 1 |
+| large-separation subset (fast-forward, send, bold arrow) | 3 | 3 | 0 |
+| rounded-square control (stroked chevron-right) | 1 | 1 | 0 |
+| identical tie control (bold arrow-right, both `blend = 0.5`) | 1 | — | — |
+
+The one circular pair that preferred blend 1.0 was the curved reply arrow.
+Paulius noted that paper-plane send and bold arrow-right could still sit better at blend 0.5, and that blend 1.0 pushed them further off because mass shifts a heavy-headed arrow toward the opposite rim.
+
+**Methodological caveat.** In Round 2 the left/right randomization placed `blend = 0.5` on the right for all seven non-tie pairs.
+Qualitative notes on pairs 5, 6, and 8 still described genuine placement, not a side bias.
+Treat the 5/6 count as one observer's preference with that assignment, not as independent left/right evidence.
+
+These rounds do not establish a preferred blend for every viewer, glyph, or theme.
+
 ## Worked example: the Amazon wordmark on a tile
 
 ```
@@ -150,7 +209,7 @@ Placement and scoring share the same formula. Passing gates therefore checks num
 
 Use the repository file `docs/optical-balance/KIT.md` for independent blind preference testing.
 It is not part of the installed skill and is not loaded during measurement.
-No participant results are claimed or supplied.
+Participant blend comparisons from 22 December 2026 are in [Play triangles in circular buttons](#play-triangles-in-circular-buttons).
 
 ## Cases in the write-up
 
@@ -161,7 +220,7 @@ Each case is a section of [the write-up](https://kairevicius.com/blog/optical-ba
 | a two-tone mark on a tile (Amazon) | luma + OKLab chroma contrast gives the smile mass and extent influence |
 | the same mark in dark mode | the background affects weights; each theme is measured against its actual plate |
 | when not to discount (PayPal) | above 1/3 in either luma or colour contrast, faint ink is a second tone and keeps its full weight |
-| icons in round buttons | a play icon moves right, an arrow moves left |
+| icons in round buttons | a play triangle in a circle uses blend 1 (mass centroid); other asymmetric icons keep blend 0.5 |
 | a caps label in a pill | capitals sit high in the em box; letter-spacing adds a trailing gap |
 | initials in an avatar disc | each letter needs its own offset |
 | the Vercel mark in a disc | a shipped mark, corrected inside its disc container |
@@ -176,12 +235,13 @@ Designers already make these corrections by eye. The skill measures them. Cite t
 
 - Jakub Krehel, "Details that make interfaces feel better" (jakub.kr/writing/details-that-make-interfaces-feel-better): align optically, not geometrically; give the icon side of a button slightly less padding; fix icon shapes in the SVG itself.
 - index.how/to/articulate, "Optical centre": a play button centered by coordinates looks left-heavy, and a nudge to the right fixes it.
+- Diego Haz, `(W − 2r)/6`: a closed-form rightward offset for a rounded play triangle. Blend 1 matches it on a sharp triangle (`r = 0`) to within 0.01 of the source unit, and still applies when the path is padded, stroked, rounded, or not equilateral.
 - Refactoring UI (Wathan and Schoger), "Balance weight and contrast": bold text looks emphasized because it covers more surface, and icons look heavy for the same reason. Surface times contrast is the size weight of this skill.
 - Helena Zhang, "Advanced icon design: dots" (minoraxis.medium.com): a dot must be slightly larger than the stroke weight to look balanced. It is the same kind of correction, at the level of a glyph.
 
 ## History
 
-The method started in September 2026 on a pipeline that bakes company logos into square tiles. The Amazon wordmark looked too high on its white tile, although the bake used alpha-centroid centering. The accent discount came first. The 1/3 limit came next, when the two PayPal blues moved off center under the discount. The size rule came last, when a logo strip at equal height looked uneven. In October 2026, cold-agent tests and the held-out validation above added the input warnings, `place`, `check`, and the size correction in `strip`. A second cold round made `strip` render each whole file as it ships. Its earlier check on cropped copies passed a row that measured 3–4% as placed.
+The method started in September 2026 on a pipeline that bakes company logos into square tiles. The Amazon wordmark looked too high on its white tile, although the bake used alpha-centroid centering. The accent discount came first. The 1/3 limit came next, when the two PayPal blues moved off center under the discount. The size rule came last, when a logo strip at equal height looked uneven. In October 2026, cold-agent tests and the held-out validation above added the input warnings, `place`, `check`, and the size correction in `strip`. A second cold round made `strip` render each whole file as it ships. Its earlier check on cropped copies passed a row that measured 3–4% as placed. In December 2026, two blind rounds compared blend 0.5 with blend 1.0. Circular play triangles preferred the mass centroid; other asymmetric icons in circles kept the midpoint.
 
 
 ## Colour review: main, first pass, final
