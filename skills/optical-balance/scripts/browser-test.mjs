@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { checkPlayButtons } from './play-browser.mjs';
 import { checkChevrons } from './chevron-browser.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -100,8 +101,9 @@ try {
     assert.ok(textAfter.pct <= 1, JSON.stringify(textAfter));
     const values = await container.evaluate(el => ({ background: getComputedStyle(el).backgroundColor, foreground: getComputedStyle(el).color, dpr: devicePixelRatio }));
     const stripSpread = await checkStrip(page, out);
+    const playButtons = await checkPlayButtons(browser, out);
     const chevrons = await checkChevrons(browser, out);
-    const report = { css, before, after, amazonAfter, textAfter, stripSpread, chevrons, ...values };
+    const report = { css, before, after, amazonAfter, textAfter, stripSpread, playButtons, chevrons, ...values };
     await writeFile(join(out, 'browser-proof.json'), JSON.stringify(report, null, 2)+'\n');
     console.log('Browser PASS: '+JSON.stringify(report));
 } finally {

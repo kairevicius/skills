@@ -430,6 +430,55 @@ test('play CLI sets blend 1 with --shape circle and check uses the same flag', a
  }
 });
 
+test('check --play gives the same verdict on a white page and on transparent corners', async () => {
+ const options = { container: 56, element: 20, shape: 'circle', play: true, plate: '#111', fg: '#fff' };
+ for (const blend of [0.5, 1]) {
+  const { after } = await renderPlacement(play, { ...options, blend });
+  const clear = file('clear.png', after.png);
+  const white = file('page.png', await sharp(after.png).flatten({ background: '#fff' }).png().toBuffer());
+  const checked = cli('check', clear, white, '--bg', options.plate, '--play', '--json');
+  assert.equal(checked.status, blend === 1 ? 0 : 1, checked.stdout + checked.stderr);
+  const [a, b] = JSON.parse(checked.stdout);
+  assert.equal(a.pct, b.pct);
+  assert.equal(a.pass, blend === 1);
+  assert.equal(b.pass, a.pass);
+  const auto = cli('check', white, '--bg', 'auto', '--play', '--json');
+  assert.equal(JSON.parse(auto.stdout)[0].pct, a.pct);
+  const override = cli('check', white, '--bg', options.plate, '--play', '--blend', String(blend), '--json');
+  assert.equal(override.status, 0, override.stdout + override.stderr);
+  assert.equal(JSON.parse(override.stdout)[0].blend, blend);
+ }
+});
+
+test('a blank circular plate on a contrasting page cannot pass as a centered icon', async () => {
+ const blankPlate = file('blank-plate.svg', svg('<rect width="100" height="100" fill="white"/><circle cx="50" cy="50" r="50" fill="#111"/>'));
+ for (const flags of [['--play'], ['--shape', 'circle']]) {
+  const r = cli('check', blankPlate, '--bg', '#111', ...flags, '--json');
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(JSON.parse(r.stdout)[0].measurable, false);
+ }
+});
+
+test('play rejects conflicting targets and ellipses, even with an explicit blend', async () => {
+ for (const command of ['measure', 'place', 'check']) {
+  const invalid = cli(command, play, '--shape', 'circle', '--play', '--chevron', 'right', '--blend', '0.5');
+  assert.equal(invalid.status, 2);
+  assert.match(invalid.stderr, /--play.*--chevron/);
+  assert.equal(cli(command, play, '--play', '--shape', 'rect').status, 2);
+ }
+ const opts = { shape: 'circle', play: true, element: 24, blend: 0.5 };
+ await assert.rejects(renderPlacement(play, { ...opts, chevron: 'right' }), /play.*chevron/);
+ await assert.rejects(renderPlacement(play, { ...opts, container: [96,56] }), /equal container/);
+ const ellipse = cli('place', play, '--shape', 'circle', '--play', '--container', '96x56', '--element', '24');
+ assert.match(ellipse.stderr, /equal container/);
+ const wide = file('wide.svg', svg('<path d="M0 0L100 50L0 100Z"/>', 160, 100));
+ assert.match(cli('check', wide, '--play').stderr, /square container/);
+ assert.equal(cli('measure', wide, '--play').status, 0);
+ const override = cli('place', play, '--container', '56', '--element', '24', '--shape', 'circle', '--play', '--blend', '0.5');
+ assert.match(override.stdout, /check with --play --blend 0\.5/);
+ assert.doesNotMatch(override.stdout, /mass centroid/);
+});
+
 test('no script reads a file path off a URL object, which breaks on a space in the install path', async () => {
  const { readdirSync, readFileSync } = await import('node:fs');
  const here = fileURLToPath(new URL('./', import.meta.url));

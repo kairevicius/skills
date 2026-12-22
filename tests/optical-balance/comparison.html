@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optical balance · Placement study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:970px;padding:32px 22px 60px;background:#f7f8fa;color:#192028;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(25px,4vw,36px);letter-spacing:-.04em;margin:0}
+p{margin:6px 0 16px;max-width:68ch;color:#535d68}
+header{background:#f7f8fa;position:sticky;top:0;padding:10px 0 0;border-bottom:1px solid #cdd1d6}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select{font:inherit;font-weight:550;min-height:44px;background:white;border:1px solid #d6dae0;border-radius:9px;padding:0 10px;color:inherit;cursor:pointer}
+select:focus-visible,input:focus-visible{outline:2px solid #1555bd;outline-offset:3px}
+label{display:flex;gap:7px;align-items:center;margin-left:auto;min-height:44px;cursor:pointer}
+input{width:17px;height:17px;accent-color:#175cba}
+.row{display:grid;grid-template-columns:1.15fr repeat(5,1fr);align-items:center;text-align:center;gap:4px;padding:18px 0}
+#list .row{border-bottom:1px solid #dfe3e8}
+.row strong{text-align:left;font-size:14px;font-weight:600}
+#head{font-weight:600;padding:14px 0;font-size:14px}
+small{display:block;color:#656e79;font-size:12px;font-weight:450}
+.mark{display:grid;place-items:center}
+img{display:block}
+.logo{box-shadow:0 0 0 1px #d6dae0}
+.circle{border-radius:50%}
+output{display:block;font-size:13px;margin-top:8px;color:#4d5865}
+body:has(input:not(:checked)) output{display:none}
+@media(max-width:730px){
+ .row{grid-template-columns:repeat(5,1fr);gap:10px 0}
+ .row strong{grid-column:1/-1}
+ label{margin-left:0}
+}
+@media(max-width:560px){
+ body{padding:18px 12px 50px}
+ .row{grid-template-columns:repeat(3,1fr)}
+ .row>:nth-child(2),.row>:nth-child(5){display:none}
+ select,label{font-size:14px;padding:0 5px}
+ nav{gap:4px}
+}
+</style>
+<h1>Optical balance</h1>
+<p>Compare the same artwork at different blends. Zero centers the visible bounds. One centers the ink mass. The default is halfway between them.</p>
+<header>
+<nav aria-label="Comparison settings">
+<select id="group" aria-label="Artwork"></select>
+<select id="shape" aria-label="Container"><option value="circle">Circle</option><option value="rect">Square</option></select>
+<select id="size" aria-label="Container size"></select>
+<label><input id="gaps" type="checkbox">Show edge gaps</label>
+</nav>
+<div class="row" id="head"><strong>Blend</strong></div>
+</header>
+<main id="list"></main>
+<p>Edge gaps show the shortest distance from visible ink to the container edge in CSS pixels. A wider gap alone does not establish a visual preference.</p>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+const {rows, previews} = JSON.parse(document.getElementById('data').textContent);
+const get = id => document.getElementById(id);
+const group = get('group'), shape = get('shape'), size = get('size');
+const names = {paypal:'PayPal', airbnb:'Airbnb', mastercard:'Mastercard'};
+for(const name of new Set(rows.map(r => r.group))) group.add(new Option(name,name));
+for(const {blend} of rows[0].placements){
+    const cell = document.createElement('span');
+    cell.textContent = blend.toFixed(2);
+    get('head').append(cell);
+}
+function draw(){
+    const list = get('list');
+    list.replaceChildren();
+    rows.forEach((row,index) => {
+        if(row.group !== group.value || row.shape !== shape.value || row.container !== Number(size.value)) return;
+        const line = document.createElement('div');
+        line.className = 'row';
+        const title = document.createElement('strong');
+        title.textContent = names[row.name] || row.name[0].toUpperCase()+row.name.slice(1);
+        line.append(title);
+        row.placements.forEach(({blend,gap},i)=>{
+            const cell = document.createElement('div');
+            cell.className = 'mark';
+            const image = new Image(row.container,row.container);
+            image.src = 'data:image/png;base64,' + previews[index * row.placements.length + i];
+            image.alt = title.textContent + ' at blend ' + blend;
+            image.className = (row.group === 'Logos' ? 'logo ' : '') + row.shape;
+            const label = document.createElement('output');
+            label.textContent = gap.toFixed(2) + ' px';
+            cell.append(image,label);
+            line.append(cell);
+        });
+        list.append(line);
+    });
+}
+function changeGroup(){
+    const small = size.selectedIndex === 1;
+    size.replaceChildren();
+    for(const n of new Set(rows.filter(r=>r.group===group.value).map(r=>r.container))) size.add(new Option(n+' px',n));
+    size.selectedIndex = small ? 1 : 0;
+    draw();
+    window.scrollTo(0,0);
+}
+group.onchange = changeGroup;
+shape.onchange = size.onchange = draw;
+changeGroup();
+</script>
+</html>

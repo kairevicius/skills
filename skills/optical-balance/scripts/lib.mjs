@@ -88,17 +88,10 @@ export const ACCENT_CONTRAST = 0.6;
 export const ACCENT_MAX_SHARE = 1 / 3;
 /**
  * How far the visual center moves from the extent center toward the mass
- * centroid. Against straight edges the eye reads extent as well as mass: a
- * solid triangle placed by its centroid floats a sixth of its height above
- * its neighbours, while a box-centered play icon reads left-heavy. The
- * midpoint settles both, and it is the same weighting the sizing rule uses
- * (geometric mean of ink size and height). Inside a circular container, a
- * single triangle's three vertices face a curved rim. Equal clearance is
- * then the mass centroid, so `centerBlend({ shape: "circle", play: true })`
- * returns 1. The extent transition controls how far an accent moves the extent.
+ * centroid. A circle alone cannot distinguish a play icon from an arrow.
  */
 export const CENTER_BLEND = 0.5;
-/** Full mass centroid. A play triangle in a circle has equal rim clearance there. */
+/** Full mass gives equal clearance for a uniform equilateral triangle with equal corner radii. */
 export const CIRCLE_PLAY_BLEND = 1;
 
 /**
@@ -225,11 +218,13 @@ export async function cropToInk(png, raw, background, backgroundContrast = BACKG
  * mostly transparent means the element has no background of its own. An opaque
  * border reports its dominant color and how much of the border matches it.
  */
-export function detectBackground(raw) {
+export function detectBackground(raw, border) {
     const { data, width: w, height: h } = raw;
-    const ring = [];
-    for (let x = 0; x < w; x++) ring.push(x, (h - 1) * w + x);
-    for (let y = 1; y < h - 1; y++) ring.push(y * w, y * w + w - 1);
+    const ring = border ?? [];
+    if (!border) {
+        for (let x = 0; x < w; x++) ring.push(x, (h - 1) * w + x);
+        for (let y = 1; y < h - 1; y++) ring.push(y * w, y * w + w - 1);
+    }
     const buckets = new Map();
     let transparent = 0;
     for (const p of ring) {
@@ -274,9 +269,9 @@ function holdsArtwork(raw, own) {
  * Resolve the `bg` option. `auto` uses the image's own opaque background; a
  * transparent image has none, so auto falls back to white and says so.
  */
-export function resolveBackground(bg, raw) {
+export function resolveBackground(bg, raw, border) {
     if (String(bg ?? "").trim().toLowerCase() !== "auto") return { color: parseColor(bg), notes: [] };
-    const found = detectBackground(raw);
+    const found = detectBackground(raw, border);
     if (found.opaque && found.share >= BORDER_UNIFORM) return { color: parseColor(found.hex), notes: [] };
     return {
         color: parseColor("255"),
@@ -472,14 +467,39 @@ function measureInk(raw, color, file, warnings, options) {
     }
 }
 
+// A circular screenshot includes page pixels in its corners. Ignore those
+// and the outermost device pixel where the rim blends with the page.
+// Keep the full coordinate system and sample just inside the rim for auto.
+function maskCircularCapture({ width, height, data }) {
+    if (width !== height) throw new Error("A circle needs a square container capture");
+    const center = width / 2, radius = center - 1;
+    const border = [];
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const p = y * width + x;
+            const d2 = (x + 0.5 - center) ** 2 + (y + 0.5 - center) ** 2;
+            if (d2 > radius ** 2) data[p * 4 + 3] = 0;
+            else if (d2 >= (radius - 1) ** 2) border.push(p);
+        }
+    }
+    if (!border.length) throw new Error("Circular capture too small to isolate the plate");
+    return border;
+}
+
 /**
- * Measure a file against a background (`bg` may be `auto`). The result carries
+ * Measure a file against a background (`bg` may be `auto`). Pass `circle`
+ * only for a full circular container capture, never for a source icon. The result carries
  * `warnings` for inputs that would otherwise give a quiet wrong answer, and
  * `full`, the file's size before any crop, so a caller can size the file as placed.
  */
-export async function measureFile(file, { bg = "255", trim = false, maxEdge, blend, tolerance, fg, chevron } = {}) {
+export async function measureFile(file, { bg = "255", trim = false, maxEdge, blend, tolerance, fg, chevron, circle = false } = {}) {
     const loaded = await loadRaster(file, { maxEdge, fg });
-    const { color, notes } = resolveBackground(bg, loaded.raw);
+    const border = circle ? maskCircularCapture(loaded.raw) : undefined;
+    if (circle) {
+        const { data, width, height } = loaded.raw;
+        loaded.png = await sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
+    }
+    const { color, notes } = resolveBackground(bg, loaded.raw, border);
     const { png, raw } = trim ? await cropToInk(loaded.png, loaded.raw, color, tolerance) : loaded;
     const warnings = () => [...notes, ...inputWarnings(loaded.raw, color)];
     const m = measureInk(raw, color, file, warnings, { blend, backgroundContrast: tolerance, chevron });
@@ -526,10 +546,11 @@ export async function renderPlacement(file, {
     const meta = { ...loaded.full, format: loaded.format };
     const [ew, eh] = typeof element === "number" ? [element, element * meta.height / meta.width] : element;
     [cw, ch, ew, eh, scale].forEach((n) => positive(n, "placement dimension"));
-    if (!["rect", "circle"].includes(shape)) throw new Error("unknown shape");
-    if (play !== true && play !== false) throw new Error("play must be true or false");
+    const defaultBlend = centerBlend({ shape, play });
+    if (shape === "circle" && cw !== ch) throw new Error("A circle needs equal container width and height");
+    if (play && chevron !== undefined) throw new Error("play and chevron cannot be combined");
     if (play && shape !== "circle") throw new Error("play needs shape circle");
-    const usedBlend = blend !== undefined ? blend : centerBlend({ shape, play });
+    const usedBlend = blend !== undefined ? blend : defaultBlend;
     const pw = Math.round(ew * scale), ph = Math.round(eh * scale);
     if (pw > W || ph > H) throw new Error("element exceeds container");
     const art = await sharp(loaded.png).resize(pw, ph, { fit: "fill", kernel: "lanczos3" }).ensureAlpha().png().toBuffer();
@@ -547,7 +568,7 @@ export async function renderPlacement(file, {
     }
     const enlarged = ew / (meta.width || ew);
     if (meta.format !== "svg" && enlarged > 1.05) warnings.push(`The raster source is enlarged ${enlarged.toFixed(1)}x at 1x (from ${meta.width}px), so its edges blur and the offset is less exact. Use an SVG or a larger PNG.`);
-    const mask = shape === "circle" ? Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><ellipse cx="${W/2}" cy="${H/2}" rx="${W/2}" ry="${H/2}" fill="#fff"/></svg>`) : null;
+    const mask = shape === "circle" ? Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><circle cx="${W/2}" cy="${H/2}" r="${W/2}" fill="#fff"/></svg>`) : null;
     const clampX = (v) => Math.min(Math.max(v, -(W-pw)/2), (W-pw)/2);
     const clampY = (v) => Math.min(Math.max(v, -(H-ph)/2), (H-ph)/2);
     const bake = async (dx, dy) => {

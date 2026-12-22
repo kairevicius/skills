@@ -19,7 +19,9 @@ It supplies no participant results.
 ### Phase 1: Generate
 
 Run `cd skills/optical-balance/scripts && npm run kit -- /absolute/output/folder`.
-The generator uses shipped MIT-licensed fixtures and randomizes each pair's left/right assignment.
+The generator uses shipped MIT-licensed fixtures. It balances sides separately for midpoint versus box and midpoint versus full mass.
+It assigns the extra side randomly for odd counts. Identical images are marked in the key and randomized separately.
+For custom rounds, balance sides within each comparison using the same rule.
 Archive the generated key with the stimuli so the assignment can be recovered.
 
 ### Phase 2: Present
@@ -49,6 +51,7 @@ The kit tests centering preference only. Sizing and photo-framing preferences ne
 ## Verification gates
 
 Check that every pair uses the same canvas dimensions and light background.
+Before presentation, have the organizer verify that side counts differ by at most one per comparison, excluding identical controls.
 Verify that each response maps to one archived key entry.
 No measurement gate substitutes for a participant response.
 
@@ -56,7 +59,7 @@ No measurement gate substitutes for a participant response.
 
 These icons cannot establish general preference across logos, typefaces, photos, or themes.
 The method remains a heuristic until independent evidence supports broader claims.
-Blend comparisons of 0.5 against 1.0 are a separate protocol. Their participant results live in `skills/optical-balance/EVIDENCE.md`.
+The [December session notes](EVIDENCE.md) document a side imbalance in a custom round.
 
 ## Files
 

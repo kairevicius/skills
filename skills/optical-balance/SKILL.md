@@ -12,7 +12,7 @@ Set `SKILL_ROOT` to the installed optical-balance folder. Node must match `scrip
 ```bash
 SKILL_ROOT='/absolute/path/to/installed/optical-balance'
 (cd "$SKILL_ROOT/scripts" && npm ci)
-node "$SKILL_ROOT/scripts/optical.mjs" place "$SKILL_ROOT/fixtures/icons/triangle-fill.svg" --container 96 --element 60 --plate '#111' --fg '#fff' --out pair.png
+node "$SKILL_ROOT/scripts/optical.mjs" place "$SKILL_ROOT/fixtures/icons/triangle-fill.svg" --container 96 --element 60 --plate '#111' --fg '#fff' --shape circle --play --out pair.png
 node "$SKILL_ROOT/scripts/optical.mjs" strip "$SKILL_ROOT/fixtures/icons/square-fill.svg" "$SKILL_ROOT/fixtures/icons/circle-fill.svg" --height 32 --scale 2 --bg '#fff' --out strip.png
 ```
 
@@ -49,7 +49,7 @@ Use each printed word with this meaning only. Formulas live in [METHOD.md](METHO
 - **ink box**: the smallest box around ink that is at least half opaque.
 - **extent center**: the center of the ink box.
 - **mass centroid**: the contrast-weighted mean of the ink.
-- **visual center**: the extent center moved `blend` of the way to the mass centroid. `blend` is 0.5 by default and 1 for a play triangle in a circular container.
+- **visual center**: halfway between extent and mass by default. A single triangle in a circle uses mass alone.
 - **target**: the container center by default. An open navigation chevron can use a target shifted toward its tip.
 - **offset**: the move that puts the visual center on the target. Positive y moves down.
 - **visual size**: how large the ink looks from its contrast-weighted area.
@@ -72,8 +72,8 @@ Collect the inputs, then walk **Decision points**. Skip an element that needs no
 | case | command | read |
 |---|---|---|
 | an element in a container (CSS, a design file) | `node "$SKILL_ROOT/scripts/optical.mjs" place <file> --container 40 --element 20 --plate <#hex> [--shape circle] --out pair.png` | `css`, the two `off center` lines, and `inside backdrop` for an opaque file |
+| one triangle in a circular button | use `place --shape circle --play` and keep `--play` for `measure` and `check` | apply the complete `css` translation once |
 | a single open navigation chevron | add `--chevron right` for a right-pointing tip or `--chevron left` for a left-pointing tip | `chevron target`, ordinary error, and the complete `css` translation |
-| a play triangle in a circular button | add `--shape circle --play` to `place` | `play blend`, the two `off center` lines, and `css` |
 | an offset you already use | add `--offset <x%>,<y%>` to `place`, for example `--offset -0.12,-3.41` | the `given offset` line |
 | one element, numbers only | `node "$SKILL_ROOT/scripts/optical.mjs" measure <file> --bg <#hex>` | `offset to apply` and `css` |
 | a logo row or wall | `node "$SKILL_ROOT/scripts/optical.mjs" strip <files...> --out strip.png --height <px> [--max-width <px>] --scale 2` | the table and `size spread` |
@@ -89,7 +89,7 @@ Collect the inputs, then walk **Decision points**. Skip an element that needs no
 Apply the value where the rule lives. Bake optical padding into the asset (`tile`, an SVG transform in the icon set, or `strip --export`) when the file is the rule. Use a CSS translate when the layout owns the box.
 
 - a component: `transform: translate(x%, y%)` from the `css` line. The percentages are of the element box as placed, so they hold at every size;
-- an icon set: one offset for each icon name;
+- an icon set: store offsets by icon and container shape when the blend changes;
 - a text component: an offset in em;
 - an asset bake: place the element by its visual center (`tile` does this). Bake at the device pixel ratio, for example `--size 192` for a 96px tile on a 2x screen;
 - a logo row: one height and one translate for each logo, from `strip`;
@@ -116,10 +116,12 @@ Use `overflow: clip` on the cell to contain the unscaled box. Check that the ink
 
 `place` and `strip` verify their own render. For a real screenshot, crop the container and run `node "$SKILL_ROOT/scripts/optical.mjs" check <crop.png> --bg <#hex>`. The command exits with code 1 when the gate fails.
 
+For circular buttons, capture the whole square enclosing the circle. Exclude borders, shadows, and focus rings.
+Use `check --play` for a single triangle or `check --shape circle` for other glyphs. Both ignore page pixels outside the circular plate.
+Repeat any explicit `--blend` override when checking the render.
+
 For chevrons, pass the same `--chevron` direction to `check`. Compare both directions at actual size with the ordinary placement.
 Report the target error and the ordinary error. Keep the button and focus ring fixed.
-
-For a play triangle in a circular container, pass the same `--play` to `check`.
 
 For a row, capture all cells at the target device pixel ratio. Crop each cell without resizing.
 Run `node "$SKILL_ROOT/scripts/optical.mjs" check --spread <cell-pngs...> --bg <#hex>`.
@@ -137,9 +139,15 @@ Walk this tree. Do not skip a step.
    - **No.** This is a layout bug (baseline gap, shrunk flex item, wrong box size). Fix the layout. Stop.
    - **Yes.** Go to 2.
 2. **What should stay centered?** Select the target before deciding whether the element needs a correction.
+   - **One triangle in a circle.** For a single triangular glyph, including a rounded play icon, use `place --shape circle --play`.
+     This equalizes the corner gaps for a uniform equilateral triangle with equal corner radii. Other proportions use the measured mass as a heuristic.
+     Measure the whole file, including padding. Adding a separate play offset would move the icon twice.
+   - **Other combinations.** Keep `--blend 0.5` for rectangles, rounded squares, and other icons in circles, including fast-forward, send, and arrows.
+     The script does not identify glyphs. `--shape circle` alone only masks the plate.
+     If an arrow shaft, flagpole, or logo detail looks crowded after placement, compare `--blend 0.25` at the same size.
+     Keep the default unless the comparison supports a change. A larger edge gap alone cannot settle optical centering.
    - **Open navigation chevron.** Use `--chevron left` or `--chevron right` with `place` or `measure`. Choose the visible tip direction after mirroring.
-     Use the returned CSS once. The offset already includes the shift. Keep ordinary centering for solid triangles, shaft arrows, and other stroke icons.
-     A solid play triangle in a circular button is not a chevron. Use `--play` with `--shape circle` in step 4.
+     Use the returned CSS once. The offset already includes the shift. Never apply the chevron shift to triangles or shaft arrows.
    - **Temporary badge or status dot.** Measure the base icon with the overlay hidden. Preserve the layout.
      Reuse the base icon's offset across states. Anchor the overlay separately.
      Toggle the overlay and verify the icon stays in place. Report the icon's error separately from any combined measurement.
@@ -158,8 +166,6 @@ Walk this tree. Do not skip a step.
    - **Single mark.** Run `place`. Then apply the matching rule:
      - **Two-tone.** Read `faint-ink share`. Both colour and luma shares must be at most 1/3. Above either share, all ink counts. Never override this by hand. If the share is near 33%, compare the source and the output, because anti-aliased edges add faint ink.
      - **Stroke icon.** Measure the icon as an outline, as the screen shows it. Give the stroke width that renders: a `stroke-width` of 2 in a 24-unit viewBox is 1.67px at a 20px icon. Measure each glyph in a known set before applying an offset. If `place` prints `none needed: geometric centering is already within the gate. Leave the layout as it is.`, leave that glyph.
-     - **Solid asymmetric shape** in a rectangular or rounded-square container (triangle, arrow, chevron, pin, heart). Keep `--blend 0.5`. From box centering, the mass centroid moves a triangle up by a sixth of its height. That is twice the move of the visual center at blend 0.5.
-     - **Single triangular or play-style icon in a circular container** (`rounded-full`, `border-radius: 50%`, or `--shape circle`). Add `--shape circle --play` to `place`. Pass the same `--play` to `check`. This sets blend to 1, so the visual center is the mass centroid. Inside a circle, all three vertices face a curved rim, not straight vertical edges. The mass centroid coincides with the circumcenter: equal rim clearance from all three corners. That reading matches Diego Haz's `(W - 2r)/6` to within 0.01 of the source unit on a sharp play triangle. Reproduce it with `cd scripts && node --test --test-name-pattern="sharp play triangle" test.mjs`. Pixel mass still applies to padded viewBoxes, strokes, rounded corners, and non-equilateral paths. Keep `--blend 0.5` for non-triangle marks in circles, including arrows, chevrons, and send icons. See [the blend tests](EVIDENCE.md#play-triangles-in-circular-buttons).
      - **Themes.** Measure the mark on each background, and store one offset for each theme. The background decides which ink is faint.
 
 ## Live-page verification
@@ -170,7 +176,7 @@ Capture the alignment container, including its background. An icon-only screensh
 ```js
 import { chromium } from 'playwright';
 const browser = await chromium.launch();
-const context = await browser.newContext({ deviceScaleFactor: 2 });
+const context = await browser.newContext({ deviceScaleFactor: 4 });
 const page = await context.newPage();
 await page.goto('http://localhost:3000');
 await page.evaluate(async () => {
@@ -183,13 +189,13 @@ console.log(await container.evaluate(el => ({
   foreground: getComputedStyle(el).color,
   dpr: devicePixelRatio,
 })));
-await container.screenshot({ path: 'container.png', animations: 'disabled' });
+await container.screenshot({ path: 'container.png', animations: 'disabled', omitBackground: true });
 await browser.close();
 ```
 
+For the triangle in the quick start, check the circular button with the same flag.
+
 ```bash
-node "$SKILL_ROOT/scripts/optical.mjs" check container.png --bg '#111'
-# For a play triangle placed with --play, pass the same flag:
 node "$SKILL_ROOT/scripts/optical.mjs" check container.png --bg '#111' --play
 ```
 
@@ -200,12 +206,14 @@ Use the captured background and foreground for `--bg` and `--fg` when measuring 
 - **Off center: 1% or less of the container's shorter side**, measured on a render at 2x or more. `place` renders at 4x. At 1x, whole-pixel rounding alone can move a 40px button by 0.6%.
 - **Size spread: 3% or less** for a set. `strip` measures the flattened output. Use `--scale 2` unless the user gives another device pixel ratio. At 1x a one-pixel step is about 4% of a 24px logo. Even SVGs can miss the gate at small sizes.
 - **A real screenshot** when the layout is live. Capture rows at the target device pixel ratio and run `check --spread` on their cells. For single placements, capture at 4x and run `check` on the container. Do not use a virtual-time-budget capture.
-- **Code.** When the placement rule is code, add two regression tests. A two-tone fixture with faint ink at most 1/3 must put the mass centroid on the center. A fixture with faint ink above 1/3 must keep the alpha centroid.
+- **Code.** Test the chosen blend on the rendered output. For two-tone marks, test both sides of the accent discount threshold.
+  At or below 1/3 on both faint shares, use contrast-weighted mass. Above either threshold, use the alpha centroid for mass.
 
 ## Known limits
 
+- **Play triangles.** The [rim measurements](EVIDENCE.md#play-triangles-in-circles) cover equilateral triangles with equal corner radii. Check uneven shapes and strokes in context.
+- **Circular captures.** The check excludes the outermost device pixel to avoid page antialiasing. Inspect any ink touching the rim for clipping.
 - **Chevron preference.** The extra shift comes from a visual review of a rounded outline. See [the stroke tests](EVIDENCE.md#open-navigation-chevrons) for the tested sizes and limitations.
-- **Circle-play blend.** One observer compared blend 0.5 with blend 1.0 on 22 December 2026. Circular play triangles preferred blend 1.0. Non-triangle marks in circles preferred blend 0.5. See [the blend tests](EVIDENCE.md#play-triangles-in-circular-buttons).
 - **Alpha-only weights** under-correct a two-tone mark, because they count faint ink at full weight. Keep the default weights.
 - **Equal ink area** (`--strength 1`) shrinks wide wordmarks until they look smaller than a compact solid mark. Keep the default power of 0.5. The size gate reads perceived size, so `strip` with another `--strength` or `--metric` fails it and says why.
 - **Saturated color.** OKLab chroma contributes to luma + OKLab chroma contrast. The normalisation remains a heuristic; confirm strongly coloured marks in context.
@@ -214,7 +222,7 @@ Use the captured background and foreground for `--bg` and `--fg` when measuring 
 
 - [METHOD.md](METHOD.md): the formulas, the fallbacks, the constants, and why zero is not reachable.
 - [EVIDENCE.md](EVIDENCE.md): worked examples with the commands that reproduce them, the validation on held-out logos and icons, prior art, and history.
-- `scripts/lib.mjs`: the measurement core (`measureFile`, `renderPlacement`, `centerBlend`, `equalize`, `renderTile`, `renderStrip`, `renderFrame`).
+- `scripts/lib.mjs`: the measurement core (`measureFile`, `renderPlacement`, `equalize`, `renderTile`, `renderStrip`, `renderFrame`).
 - `scripts/test.mjs` and `scripts/v2-test.mjs`: the regression tests. Run `npm test` in `scripts/`.
 - `fixtures/icons`: MIT-licensed icons that the tests and the calibration use.
 - Maintainer: `npm run test:browser` in `scripts/` checks placement and compares equal heights, positioned SVGs, and trimmed PNGs in Chromium.
