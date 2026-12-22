@@ -4,13 +4,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
+import { playTriangle } from "./play-browser.mjs";
 import {
     measure, measureFile, toRaw, cropToInk, detectBackground, renderPlacement, renderStrip, renderTile, equalize, offCenter, GATES,
+    centerBlend, CENTER_BLEND, CIRCLE_PLAY_BLEND,
 } from "./lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -42,10 +44,101 @@ test("a solid triangle moves up by a twelfth of its height", async () => {
     near(m.offsetPct.x, 0, 0.3, "offset x %");
 });
 
-test("a play triangle moves right by a twelfth of its width", async () => {
+test("the default moves a play triangle right by a twelfth of its width", async () => {
     const m = await measureFile(PLAY, { bg: "255" });
     near(m.offsetPct.x, 100 / 12, 0.5, "offset x %");
     near(m.offsetPct.y, 0, 0.3, "offset y %");
+});
+
+test("centerBlend is 1 only for a play mark in a circular container", () => {
+    assert.equal(centerBlend(), CENTER_BLEND);
+    assert.equal(centerBlend({ shape: "circle" }), CENTER_BLEND);
+    assert.equal(centerBlend({ play: true }), CENTER_BLEND);
+    assert.equal(centerBlend({ shape: "circle", play: true }), CIRCLE_PLAY_BLEND);
+    assert.throws(() => centerBlend({ shape: "pill" }), /unknown shape/);
+    assert.throws(() => centerBlend({ play: "yes" }), /true or false/);
+});
+
+test("a sharp play triangle at blend 1 matches (W - 2r)/6 to 0.01 of the source unit", async () => {
+    const W = 56;
+    const sharp = file("play-56.svg", svg(`<path d="M0 0 L${W} ${W / 2} L0 ${W} Z" fill="#111"/>`, W, W));
+    const m = await measureFile(sharp, { bg: "255", blend: 1 });
+    const offset = m.offset.x * (W / m.width);
+    near(offset, (W - 2 * 0) / 6, 0.01, "Diego Haz sharp r=0");
+});
+
+test("a play triangle at blend 1 moves right by a sixth of its width", async () => {
+    const m = await measureFile(PLAY, { bg: "255", blend: 1 });
+    near(m.offsetPct.x, 100 / 6, 0.5, "offset x %");
+    near(m.offsetPct.y, 0, 0.3, "offset y %");
+});
+
+test("blend 1 on a padded play viewBox still matches a sixth of the ink width", async () => {
+    const padded = file("padded-play.svg", svg(`<path d="M20 20 L140 80 L20 140 Z" fill="#111"/>`, 160, 160));
+    const m = await measureFile(padded, { bg: "255", blend: 1 });
+    near(m.offset.x, m.inkBox.width / 6, 1, "padded sixth");
+});
+
+test("play triangles in circles match the equal-clearance formula across corner radii", async () => {
+    for (const fraction of [0, 0.12, 0.22]) {
+        const r = 18 * fraction;
+        const m = await measureFile(Buffer.from(playTriangle(r)), { blend: 1 });
+        near(m.offset.x * 24 / m.width, (18 - 2 * r) / 6, 0.01, `x at radius ${r}`);
+        near(m.offset.y * 24 / m.height, 0, 0.01, `y at radius ${r}`);
+    }
+});
+
+test("asymmetric viewBox padding changes the play offset on both axes", async () => {
+    const shifted = playTriangle(2.16).replace('viewBox="0 0 24 24"', 'viewBox="-2 1 24 24"');
+    const m = await measureFile(Buffer.from(shifted), { blend: 1 });
+    // The ink moved two units right and one up, so the move must compensate.
+    near(m.offset.x * 24 / m.width, 2.28 - 2, 0.01, "padded x");
+    near(m.offset.y * 24 / m.height, 1, 0.01, "padded y");
+});
+
+test("place and check use the same blend for a circular play button", async () => {
+    const pair = join(TMP, "pair.png");
+    const placed = cli("place", PLAY, "--container", "56", "--element", "24", "--shape", "circle", "--blend", "1", "--out", pair, "--json");
+    assert.equal(placed.status, 0, placed.stdout + placed.stderr);
+    const p = JSON.parse(placed.stdout);
+    assert.equal(p.blend, 1);
+    const side = p.container.width * p.scale;
+    const { width } = await sharp(pair).metadata();
+    const capture = join(TMP, "placed.png");
+    await sharp(pair).extract({ left: width - side, top: 0, width: side, height: side }).png().toFile(capture);
+    const checked = cli("check", capture, "--bg", "#fff", "--blend", "1", "--json");
+    assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+    const [reading] = JSON.parse(checked.stdout);
+    assert.equal(reading.blend, p.blend);
+    assert.equal(reading.pct, p.after.pct);
+    assert.equal(cli("check", capture, "--bg", "#fff").status, 1);
+});
+
+test("the preference kit balances each comparison across visibly different pairs", async () => {
+    const out = join(TMP, "kit");
+    const run = spawnSync(process.execPath, [join(HERE, "preference-kit.mjs"), out], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    const key = JSON.parse(readFileSync(join(out, "organizer-key.json"), "utf8"));
+    for (const pair of key) {
+        const image = sharp(join(out, pair.id + ".png"));
+        const half = left => image.clone().extract({ left, top: 0, width: 384, height: 384 }).raw().toBuffer();
+        assert.equal(pair.identical, (await half(0)).equals(await half(416)), pair.id);
+    }
+    for (const method of ["box", "mass"]) {
+        const pairs = key.filter(p => !p.identical && [p.left, p.right].includes(method));
+        const left = pairs.filter(p => p.left === method).length;
+        assert.ok(pairs.length > 1 && Math.abs(2 * left - pairs.length) <= 1, method);
+    }
+});
+
+test("a rectangle or a circle alone keeps the midpoint default", async () => {
+    const arrow = file("arrow.svg", svg('<path d="M10 50H65V15L115 60L65 105V70H10Z"/>'));
+    for (const [icon, shape] of [[PLAY, "rect"], [arrow, "circle"]]) {
+        const p = await renderPlacement(icon, { container: 56, element: 24, shape });
+        assert.equal(p.before.m.blend, 0.5);
+        assert.equal(p.after.m.blend, 0.5);
+        assert.ok(p.after.pct <= GATES.offCenterPct);
+    }
 });
 
 test("the accent discount applies to a minority of faint ink and not to a second tone", async () => {

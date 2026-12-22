@@ -2,10 +2,10 @@
 /**
  * optical: measure and correct optical alignment and size.
  *
- *   node optical.mjs measure  <image...> [--bg 255|#hex|auto] [--trim] [--blend 0.5] [--tolerance 0.02] [--json]
+ *   node optical.mjs measure  <image...> [--bg 255|#hex|auto] [--trim] [--blend 0.5] [--play] [--tolerance 0.02] [--json]
  *   node optical.mjs place    <image> --container 96[x40] --element 72[x24] [--plate #hex] [--shape rect|circle]
- *                             [--offset auto|<x%>,<y%>] [--blend 0.5] [--scale 4] [--out pair.png] [--json]
- *   node optical.mjs check    <rendered.png> --bg <#hex|lum|auto> [--max 1] [--json]
+ *                             [--offset auto|<x%>,<y%>] [--blend 0.5] [--play] [--scale 4] [--out pair.png] [--json]
+ *   node optical.mjs check    <rendered.png> --bg <#hex|lum|auto> [--shape circle] [--max 1] [--blend 0.5] [--play] [--json]
  *   node optical.mjs check    --spread <image...> [--bg #hex] [--max 3] [--json]
  *   node optical.mjs equalize <image...> [--height 40] [--max-width N] [--bg #hex|auto] [--strength 0.5]
  *                             [--metric contrast|alpha|mass] [--target fit|median|<file>] [--grow] [--json]
@@ -26,6 +26,11 @@
  * strip --json includes css.positioned.file and css.positioned.crop for the exported crop.
  * For an open navigation chevron, add --chevron left|right to measure, place, or check.
  * This shifts the target toward the tip. Use the same flag to check the screenshot.
+ * For a play triangle in a circular container, add --shape circle --play to place.
+ * Pass the same --play and any explicit --blend override to check.
+ * check --play implies --shape circle. Both ignore the page outside the plate.
+ * measure --play selects blend 1 for the whole source image without masking it.
+ * The script does not infer a triangle from filenames or pixels.
  */
 import { parseArgs } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -52,6 +57,7 @@ const OPTIONS = {
     blend: { type: "string" }, tolerance: { type: "string" }, zoom: { type: "string" }, circle: { type: "boolean", default: false },
     container: { type: "string" }, element: { type: "string" }, shape: { type: "string" }, offset: { type: "string" },
     max: { type: "string" }, spread: { type: "boolean", default: false }, chevron: { type: "string" },
+    play: { type: "boolean", default: false },
 };
 // A value that starts with a minus, as in `--offset -0.1,-3.4`, would read as an option.
 // Join it to its option, so negative offsets work without `=`.
@@ -81,7 +87,7 @@ try {
     }
     throw error;
 }
-const { equalize, formatMeasure, measureFile, offCenter, renderFrame, renderPlacement, renderStrip, renderTile, sizeSpread, GATES } = lib;
+const { equalize, formatMeasure, measureFile, offCenter, renderFrame, renderPlacement, renderStrip, renderTile, sizeSpread, GATES, centerBlend } = lib;
 
 const [command, ...files] = positionals;
 const usage = () => fail(`usage: optical <measure|place|check|equalize|strip|tile|frame> <image...> [options]. Run with --help for every option.`);
@@ -91,6 +97,12 @@ if (!["measure", "place", "check", "equalize", "strip", "tile", "frame"].include
 if (o.chevron !== undefined) {
     if (!["left", "right"].includes(o.chevron)) fail("--chevron must be left or right");
     if (!["measure", "place", "check"].includes(command) || o.spread) fail("--chevron works with measure, place, or check without --spread");
+}
+const shape = o.shape ?? (o.circle || (o.play && command !== "place") ? "circle" : "rect");
+if (o.play) {
+    if (!["measure", "place", "check"].includes(command) || o.spread) fail("--play works with measure, place, or check without --spread");
+    if (o.chevron !== undefined) fail("--play and --chevron cannot be combined");
+    if (shape !== "circle") fail("--play needs --shape circle");
 }
 if (["place", "tile", "frame"].includes(command) && files.length !== 1) fail(`${command} needs exactly one image`);
 for (const key of ["height", "max-width", "size", "scale", "zoom", "art"]) if (o[key] !== undefined && (!Number.isFinite(Number(o[key])) || Number(o[key]) <= 0)) fail(`--${key} must be positive and finite`);
@@ -107,6 +119,7 @@ const num = (v, d) => {
     if (!Number.isFinite(n)) fail(`"${v}" is not a number`);
     return n;
 };
+const blend = num(o.blend, centerBlend({ shape, play: o.play }));
 /** "96" → 96; "96x40" → [96, 40]. */
 const dims = (v, name) => {
     if (v === undefined) fail(`${command} needs --${name}`);
@@ -124,7 +137,7 @@ try {
     if (command === "measure") {
         const results = [];
         for (const file of files) {
-            const m = await measureFile(file, { fg: o.fg, bg: o.bg, trim: o.trim, blend: o.blend === undefined ? undefined : num(o.blend), tolerance: o.tolerance === undefined ? undefined : num(o.tolerance), chevron: o.chevron });
+            const m = await measureFile(file, { fg: o.fg, bg: o.bg, trim: o.trim, blend, tolerance: o.tolerance === undefined ? undefined : num(o.tolerance), chevron: o.chevron });
             warn(file, m.warnings);
             results.push(m);
             if (!o.json) console.log(formatMeasure(m, files.length > 1 ? `\n${basename(file)}` : ""));
@@ -140,7 +153,7 @@ try {
         const plate = o.plate ?? o.bg ?? "#ffffff";
         const p = await renderPlacement(files[0], {
             fg: o.fg, container: dims(o.container, "container"), element: dims(o.element, "element"), plate,
-            shape: o.shape ?? (o.circle ? "circle" : "rect"), offset, scale: num(o.scale, 4), blend: o.blend === undefined ? undefined : num(o.blend), chevron: o.chevron,
+            shape, offset, scale: num(o.scale, 4), blend, chevron: o.chevron, play: o.play,
         });
         warn(files[0], p.warnings);
         if (o.out) {
@@ -157,6 +170,8 @@ try {
         } else {
             console.log(`element          ${p.element.width.toFixed(1)}x${p.element.height.toFixed(1)}px in a ${p.container.width}x${p.container.height}px container, plate ${plate}, rendered at ${p.scale}x`);
             if (p.chevron) console.log(`chevron target   ${p.chevron.direction}, x shift ${sign(p.chevron.shiftX)}px from center. Ordinary error after placement: ${p.chevron.boxErrorPct.toFixed(2)}%.`);
+            if (p.play) console.log(`play blend       ${p.blend} (check with --play${o.blend === undefined ? "" : " --blend " + p.blend})`);
+            else if (o.blend !== undefined) console.log(`blend            ${p.blend} (check with --blend ${p.blend}${shape === "circle" ? " --shape circle" : ""})`);
             console.log(`geometric        off center ${p.before.pct.toFixed(2)}% (${p.before.px.toFixed(2)}px)  ${verdict(p.before.pct, GATES.offCenterPct)}`);
             console.log(`${label.padEnd(16)} off center ${p.after.pct.toFixed(2)}% (${p.after.px.toFixed(2)}px)  ${verdict(p.after.pct, GATES.offCenterPct)}`);
             console.log(`offset           x ${sign(p.offset.x)}% (${sign(p.offset.px.x)}px), y ${sign(p.offset.y)}% (${sign(p.offset.px.y)}px) of the element box`);
@@ -188,7 +203,7 @@ try {
         for (const file of files) {
             let m;
             try {
-                m = await measureFile(file, { fg: o.fg, bg: o.bg, chevron: o.chevron });
+                m = await measureFile(file, { fg: o.fg, bg: o.bg, chevron: o.chevron, blend, circle: shape === "circle" });
             } catch (error) {
                 // With no ink against the background there is nothing to verify, so this file
                 // cannot pass. Report it and go on to the next one.
@@ -202,7 +217,7 @@ try {
             warn(file, m.warnings);
             const off = offCenter(m), ok = off.pct <= max;
             failed ||= !ok;
-            out.push({ file, pct: round(off.pct), px: round(off.px), max, pass: ok, measurable: true, residual: { x: round(m.offset.x), y: round(m.offset.y) }, ...(m.chevron && { chevron: plain(m.chevron) }) });
+            out.push({ file, blend: m.blend, pct: round(off.pct), px: round(off.px), max, pass: ok, measurable: true, residual: { x: round(m.offset.x), y: round(m.offset.y) }, ...(m.chevron && { chevron: plain(m.chevron) }) });
             if (o.json) continue;
             if (m.chevron) console.log(`chevron target   ${m.chevron.direction}, x shift ${sign(m.chevron.shiftX)}px from center. Ordinary error: ${m.chevron.boxErrorPct.toFixed(2)}%.`);
             console.log(`${basename(file).padEnd(24)} off center ${off.pct.toFixed(2)}% (${off.px.toFixed(2)}px)  ${verdict(off.pct, max)}${ok ? "" : `  residual to correct: x ${sign(m.offset.x, 1)}px, y ${sign(m.offset.y, 1)}px`}`);
@@ -273,7 +288,7 @@ try {
         if (!o.out) fail("tile needs --out <file.png>");
         const t = await renderTile(files[0], {
             fg: o.fg, size: num(o.size, 256), art: num(o.art, 0.76), plate: o.plate ?? o.bg ?? "#ffffff", centering: o.centering ?? "visual",
-            blend: o.blend === undefined ? undefined : num(o.blend),
+            blend,
         });
         warn(files[0], t.warnings);
         writeFileSync(o.out, t.png);
